@@ -299,7 +299,7 @@ function Page() {
   const memParts = s ? [
     { label: 'Apps', v: s.memApps, c: C.mem },
     { label: 'Shared', v: s.memShared, c: C.sys },
-    { label: 'Kernel & other', v: s.memoryUsed != null ? Math.max(0, s.memoryUsed - (s.memApps ?? 0) - (s.memShared ?? 0)) : undefined, c: C.bb },
+    { label: 'Kernel', hint: 'Kernel and other non-app memory: unreclaimable slab, page tables, stacks', v: s.memoryUsed != null ? Math.max(0, s.memoryUsed - (s.memApps ?? 0) - (s.memShared ?? 0)) : undefined, c: C.bb },
     { label: 'Cache', v: s.memCache, c: 'var(--vw-cache)', hint: 'File cache: reclaimable, not counted as used' },
   ] : [];
   const worst = s ? worstPressure(s) : null;
