@@ -52,6 +52,10 @@ const uptime = (s: number) => duration(s * 1000);
 const clock = (at: number, withDay: boolean) => new Date(at).toLocaleString('en-US', withDay ? { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false } : { hour: '2-digit', minute: '2-digit', hour12: false });
 const coresOf = (s: Sample | null | undefined) => s?.cores ?? 1;
 const load1 = (s: Sample) => Number(s.load.split(' ')[0]);
+/** Judged on the client too, so a cached answer from a while ago never reads as live. */
+function isStale(s: Sample | null | undefined, config: Config, now: number) {
+  return !!s && now - s.at > Math.max(3 * Math.max(config.source === 'history' ? 5 : 1, config.minutes) * 60000, 180000);
+}
 function memoryPressure(s: Sample): Tone {
   return s.psi?.memory != null ? tone(s.psi.memory, LIMITS.psiMemory) : tone(s.memory, LIMITS.memory);
 }
@@ -66,9 +70,27 @@ function worstPressure(s: Sample): { tone: Tone; value: number | null; label: st
 }
 
 // ── hooks ───────────────────────────────────────────────────────────────────
-function usePolling<T>(read: () => Promise<T>, everyMs: number, deps: unknown[]) {
-  const [data, setData] = useState<T | null>(null), [error, setError] = useState('');
-  const reload = useCallback(() => read().then(v => { setData(v); setError(''); }, e => setError(String(e?.message ?? e))), deps); // eslint-disable-line react-hooks/exhaustive-deps
+// Stale-while-revalidate: the last answer per key lives in memory (survives remounts, e.g. the
+// footer disclosure opening again) and in localStorage (survives reloads), so views paint at once.
+const memoryCache = new Map<string, unknown>();
+const STORE_PREFIX = 'vps-watch:v1:';
+function readCache<T>(key: string): T | null {
+  if (memoryCache.has(key)) return memoryCache.get(key) as T;
+  try {
+    const raw = localStorage.getItem(STORE_PREFIX + key);
+    if (raw) { const value = JSON.parse(raw) as T; memoryCache.set(key, value); return value; }
+  } catch { /* storage unavailable or corrupt: fall back to a fresh read */ }
+  return null;
+}
+function writeCache(key: string, value: unknown) {
+  memoryCache.set(key, value);
+  try { localStorage.setItem(STORE_PREFIX + key, JSON.stringify(value)); } catch { /* quota or private mode */ }
+}
+function usePolling<T>(key: string, read: () => Promise<T>, everyMs: number, deps: unknown[]) {
+  const [data, setData] = useState<T | null>(() => readCache<T>(key)), [error, setError] = useState('');
+  const shownKey = useRef(key);
+  if (shownKey.current !== key) { shownKey.current = key; const cached = readCache<T>(key); if (cached) setData(cached); }
+  const reload = useCallback(() => read().then(v => { writeCache(key, v); setData(v); setError(''); }, e => setError(String(e?.message ?? e))), [key, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let live = true;
     const tick = () => { if (live && document.visibilityState !== 'hidden') void reload(); };
@@ -233,10 +255,11 @@ const BB_PARTS: Record<BbTree['parts'][number]['part'], { label: string; hint: s
 
 function Page() {
   const rpc = useRpc<typeof rpcContract>();
-  const [hours, setHours] = useState(6), [pending, setPending] = useState(false);
+  const [hours, setHoursState] = useState<number>(() => readCache<number>('hours') ?? 6), [pending, setPending] = useState(false);
+  const setHours = (h: number) => { writeCache('hours', h); setHoursState(h); };
   const [procView, setProcView] = useState<'apps' | 'procs'>('apps'), [sortBy, setSortBy] = useState<'cpu' | 'rss'>('cpu'), [allProcs, setAllProcs] = useState(false);
   const [unitsOpen, setUnitsOpen] = useState(false);
-  const { data, error, setError, reload } = usePolling<Status>(() => rpc.call('status', { hours }) as unknown as Promise<Status>, 15000, [rpc, hours]);
+  const { data, error, setError, reload } = usePolling<Status>(`status:${hours}`, () => rpc.call('status', { hours }) as unknown as Promise<Status>, 15000, [rpc, hours]);
   const now = useNow(1000);
   const s = data?.latest;
   const series = data?.series ?? [];
@@ -247,7 +270,7 @@ function Page() {
   const fitted = firstAt != null && (to - firstAt) < 0.6 * (to - rangeFrom);
   const span: Span = { from: fitted ? firstAt! - (data?.bucketMs ?? 60000) : rangeFrom, to, gap: Math.max((data?.bucketMs ?? 60000) * 2.5, 180000) };
 
-  const state = !data ? 'loading' : !data.config.enabled ? 'paused' : data.error ? 'error' : data.stale ? 'stale' : s ? 'live' : 'waiting';
+  const state = !data ? 'loading' : !data.config.enabled ? 'paused' : data.error ? 'error' : data.stale || isStale(s, data.config, now) ? 'stale' : s ? 'live' : 'waiting';
   const stateLabel = { loading: 'Loading', paused: 'Paused', error: 'Error', stale: 'Stale', live: 'Live', waiting: 'Waiting' }[state];
   const k = coresOf(s);
   const rows = useMemo(() => {
@@ -423,41 +446,41 @@ function Page() {
 // ── compact sidebar-footer widget ───────────────────────────────────────────
 function useSummary(everyMs = 30000) {
   const rpc = useRpc<typeof rpcContract>();
-  return usePolling<Summary>(() => rpc.call('summary', null) as unknown as Promise<Summary>, everyMs, [rpc]).data;
+  return usePolling<Summary>('summary', () => rpc.call('summary', null) as unknown as Promise<Summary>, everyMs, [rpc]).data;
 }
 function Mini({ dismiss }: { dismiss(): void }) {
   const data = useSummary(15000), navigate = useBbNavigate(), now = useNow(5000);
   const s = data?.latest;
   const pts = (data?.spark ?? []) as unknown as Point[];
   const span: Span = { from: Math.max(now - 3600000, (pts[0]?.at ?? now) - 60000), to: now, gap: 180000 };
-  const state = !data ? 'loading' : data.error ? 'error' : data.stale ? 'stale' : 'live';
+  const state = !data ? 'loading' : data.error ? 'error' : data.stale || isStale(s, data.config, now) ? 'stale' : 'live';
   const mp = s ? memoryPressure(s) : 'good';
+  const open = () => { dismiss(); navigate.toPluginPanel('overview'); };
+  const trouble = s ? [s.failedUnits?.length ? `${s.failedUnits.length} failed unit${s.failedUnits.length > 1 ? 's' : ''}` : '', s.oomKills ? `${s.oomKills} OOM` : ''].filter(Boolean).join(' · ') : '';
   return <div className="vw vw-mini">
-    <div className="vw-mini-head"><span className={'vw-status is-' + state}><i /></span><b title={data?.label}>{data?.label ?? 'VPS Watch'}</b><span className="vw-muted">{s ? ago(s.at, now) : ''}</span></div>
+    <div className="vw-mini-head">
+      <span className={'vw-status is-' + state} title={state === 'live' ? 'Live' : state}><i /></span>
+      <button type="button" className="vw-mini-host" onClick={open} title={`Open dashboard for ${data?.label ?? 'the server'}`}>{data?.label ?? 'VPS Watch'}</button>
+      <span className="vw-mini-ago">{s ? ago(s.at, now).replace(' ago', '') : ''}</span>
+      <button type="button" className="vw-mini-open" onClick={open} aria-label="Open dashboard" title="Open dashboard"><Icon name="vw-open" aria-hidden="true" className="vw-icon" /></button>
+    </div>
     {!s ? <div className="vw-muted vw-mini-empty">{!data ? 'Loading…' : data.error ?? 'Waiting for the first sample'}</div> : <>
       <div className="vw-readout">
         <div><span>CPU</span><b style={{ color: toneColor(s.cpu, LIMITS.cpu, '') }}>{pct(s.cpu)}</b></div>
         <div><span>RAM</span><b style={{ color: toneColor(s.memory, LIMITS.memory, '') }}><i className={'vw-dot vw-dot-' + mp} title={`Memory pressure: ${TONE_LABEL[mp]}`} />{pct(s.memory)}</b></div>
         <div><span>DISK</span><b style={{ color: toneColor(s.disk, LIMITS.disk, '') }}>{pct(s.disk)}</b></div>
       </div>
-      <div className="vw-mini-rows">
-        <Row label="CPU" bar={s.cpu} color={toneColor(s.cpu, LIMITS.cpu, C.cpu)} value={pct(s.cpu)}>
-          <Trend points={pts} span={span} max={100} format={pct} height={30} lines={[{ key: 'cpu', label: 'CPU', color: C.cpu, fill: true }]} />
-        </Row>
-        <Row label="RAM" bar={s.memory} color={toneColor(s.memory, LIMITS.memory, C.mem)} value={`${bytes(s.memoryUsed)}`}>
-          <Trend points={pts} span={span} max={100} format={pct} height={30} lines={[{ key: 'memory', label: 'RAM', color: C.mem, fill: true }]} />
-        </Row>
+      <div className="vw-mini-trend">
+        <Trend points={pts} span={span} max={100} format={pct} height={30} lines={[{ key: 'cpu', label: 'CPU', color: C.cpu, fill: true }, { key: 'memory', label: 'RAM', color: C.mem }]} />
+        <div className="vw-mini-legend"><span><i style={{ background: C.cpu }} />CPU</span><span><i style={{ background: C.mem }} />RAM</span><span>1h</span></div>
       </div>
       <div className="vw-mini-kv">
         <KV label="Load" value={<>{(load1(s) / coresOf(s)).toFixed(2)}<small>/core</small></>} />
-        <KV label="Network" value={ratePair(s.rxRate, s.txRate, ['↓', '↑'])} />
+        <KV label="Net" value={ratePair(s.rxRate, s.txRate, ['↓', '↑'])} />
         {data!.bb && <KV label="BB" value={bytes(data!.bb.rss)} />}
-      </div>
-      <div className="vw-mini-foot">
-        <span className={s.oomKills || s.failedUnits?.length ? 'vw-bad' : 'vw-muted'}>Up {uptime(s.uptime)}{s.failedUnits?.length ? ` · ${s.failedUnits.length} failed` : ''}{s.oomKills ? ` · ${s.oomKills} OOM` : ''}</span>
+        <KV label="Up" value={trouble ? <span className="vw-bad">{trouble}</span> : uptime(s.uptime)} />
       </div>
     </>}
-    <button type="button" className="vw-mini-open" onClick={() => { dismiss(); navigate.toPluginPanel('overview'); }}><Icon name="vw-dashboard" aria-hidden="true" className="vw-icon" />Open dashboard<Chevron /></button>
   </div>;
 }
 
@@ -481,7 +504,7 @@ const SOURCES: { value: Config['source']; title: string; detail: string }[] = [
 ];
 function Settings() {
   const rpc = useRpc<typeof rpcContract>();
-  const { data, setError, error, reload } = usePolling<Summary>(() => rpc.call('summary', null) as unknown as Promise<Summary>, 30000, [rpc]);
+  const { data, setError, error, reload } = usePolling<Summary>('summary', () => rpc.call('summary', null) as unknown as Promise<Summary>, 30000, [rpc]);
   const [draft, setDraft] = useState<Config | null>(null), [pending, setPending] = useState(false), [saved, setSaved] = useState(false);
   const c = draft ?? data?.config;
   const set = (patch: Partial<Config>) => { if (c) { setDraft({ ...c, ...patch }); setSaved(false); } };
