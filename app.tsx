@@ -294,7 +294,7 @@ function Page() {
         <Vital icon="vw-gauge" label="Pressure" value={<Pill t={worst!.tone} />} sub={worst!.value == null ? 'PSI unavailable' : `${worst!.label} PSI ${pct(worst!.value)}`} />
       </div>
 
-      <div className="vw-grid">
+      <div className="vw-grid vw-grid-top">
         <Card title="Hardware usage">
           <Row label="CPU" bar={s.cpu} color={toneColor(s.cpu, LIMITS.cpu, C.cpu)} value={pct(s.cpu)}
             detail={<>
@@ -363,7 +363,10 @@ function Page() {
           </Disclosure>
         </Card>
 
-        {data.bb ? <Card title="BB processes" aside={<span className="vw-muted">{bytes(data.bb.rss)} · {data.bb.count} procs</span>}>
+      </div>
+
+      <div className={'vw-grid vw-grid-bottom' + (data.bb ? '' : ' vw-grid-solo')}>
+        {data.bb && <Card title="BB processes" aside={<span className="vw-muted">{bytes(data.bb.rss)} · {data.bb.count} procs</span>}>
           {data.bb.parts.filter(p => p.rss >= 1024 * 1024).map(p => <div key={p.part} className="vw-bb" title={`${BB_PARTS[p.part].hint} · ${p.count} process${p.count > 1 ? 'es' : ''}`}>
             <span className="vw-row-label">{BB_PARTS[p.part].label}</span>
             <Bar value={100 * p.rss / data.bb!.rss} color={C.bb} />
@@ -371,13 +374,9 @@ function Page() {
           </div>)}
           <KV label="BB memory" value={<>{bytes(data.bb.rss)} <small>· {pct(100 * data.bb.rss / (s.memoryTotal ?? 1))} of RAM</small></>} />
           <Trend points={series} span={span} format={bytes} height={40} lines={[{ key: 'bbRss', label: 'BB memory', color: C.bb, fill: true }]} />
-        </Card> : <Card title="Load">
-          <KV label="Load 1 / 5 / 15" value={s.load} />
-          <Trend points={series} span={span} format={v => v.toFixed(1)} height={60} lines={[{ key: 'load', label: 'Load 1m', color: C.bb, fill: true }]} />
         </Card>}
-      </div>
 
-      {rows.length > 0 && <Card title="Top processes" className="vw-procs" aside={<>
+        {rows.length > 0 && <Card title="Top processes" className="vw-procs" aside={<>
         <div className="vw-segment" role="group" aria-label="Grouping"><button aria-pressed={procView === 'apps'} onClick={() => setProcView('apps')}>Apps</button><button aria-pressed={procView === 'procs'} onClick={() => setProcView('procs')}>Procs</button></div>
         <div className="vw-segment" role="group" aria-label="Sort by"><button aria-pressed={sortBy === 'cpu'} onClick={() => setSortBy('cpu')}>CPU</button><button aria-pressed={sortBy === 'rss'} onClick={() => setSortBy('rss')}>RAM</button></div>
       </>}>
@@ -389,6 +388,7 @@ function Page() {
         </div>)}
         {rows.length > 5 && <button type="button" className="vw-more" onClick={() => setAllProcs(v => !v)}>{allProcs ? 'Show top 5' : `Show all ${rows.length}`}<Chevron open={allProcs} /></button>}
       </Card>}
+      </div>
 
       <footer className="vw-strip">
         <span><Icon name="vw-clock" aria-hidden="true" className="vw-icon" />Up {uptime(s.uptime)}</span>
