@@ -6,24 +6,25 @@ Resource monitor for the machine that runs the BB server — and, optionally, fo
 
 | Source | What it does |
 | --- | --- |
-| **Этот сервер BB** (`local`, default) | Runs a read-only shell script on the BB server every minute: `/proc/stat`, `/proc/meminfo`, `/proc/net/*`, `/proc/diskstats`, `/proc/*/stat`, `df /`. No SSH, no agent. |
+| **This BB server** (`local`, default) | Runs a read-only shell script on the BB server every minute: `/proc/stat`, `/proc/meminfo`, `/proc/net/*`, `/proc/diskstats`, `/proc/*/stat`, `df /`. No SSH, no agent. |
 | **SSH** (`ssh`) | The same script over one short SSH call per interval (5–60 min). Needs an alias with key auth and a trusted host key on the BB server. |
 | **History** (`history`) | Imports records written by the optional `collector/vps-metrics.py` on a VPS (see `collector/`). |
 
 ## What you see
 
-The look follows a macOS system-stats popover: titled panels, tinted tiles, bar rows with a trend under each (dashed ceiling + value chip), pressure pills, link rows.
+Modelled on the Vorssaint macOS stats popover and menu-bar readout, laid out from a Gemini 4 UX audit to be read in seconds and fit one screen (about 1120 px wide by 850 px tall).
 
-- **Давление** — PSI tiles for CPU, memory and IO (share of time tasks stalled, avg10) with Норма / Повышенное / Высокое, plus load per core.
-- **Использование** — CPU, disk and swap rows. CPU expands into user / system / iowait / steal and per-core columns.
-- **Память** — pressure pill, used / total, composition bar: apps (AnonPages), shared/tmpfs, file cache; swap and swap in/out.
-- **Сеть и диск** — rates on the default-route interface, disk IO, TCP connections (+ time-wait), open files.
-- **Сам BB** (local source) — the BB process tree split into server, host daemon, plugin workers, agents & terminals, launcher, with RSS, CPU and a memory trend.
-- **Процессы** — top 10 by CPU or memory, as processes or grouped by application; kernel threads hidden.
-- **Система** — uptime, CPU model, OS and kernel, process count, OOM kills since boot, failed systemd units.
-- **Sidebar footer widget** (Activity icon) — the same style in miniature. **Navigation badge** only when something needs attention (RAM, disk, CPU, memory pressure, failed units, stale data, errors).
+- **Vitals strip**: CPU, Memory, Disk and Pressure (the worst PSI resource as a Normal / Elevated / High pill).
+- **Hardware usage**: CPU, Disk, Swap and Pressure rows with bars and trends; `›` reveals the user / system / IO wait / steal split, per-core load, disk capacity and inodes, PSI 10 s / 60 s with a trend.
+- **Memory**: pressure pill in the title, a composition bar (apps, shared/tmpfs, kernel & other, free-able cache), available, swap and a trend.
+- **Network & disk I/O**: in/out rates on the default-route interface with a trend, disk read/write; `›` reveals the disk I/O trend, TCP connections, TIME_WAIT and open files.
+- **BB processes** (local source): server, host daemon, plugin workers, agents & terminals and launcher, each with memory and CPU, plus BB memory over time.
+- **Top processes**: top 5 (expand to 10) by CPU or RAM, grouped by application or per process; kernel threads hidden.
+- **System strip**: uptime, CPU model, kernel, process count, OOM kills, systemd state. OOM kills and failed units are also raised in the alert bar.
+- **Sidebar widget** (248 px): menu-bar style CPU / RAM / DISK readout, CPU and RAM bars with 1-hour trends, load per core, network and BB memory.
+- **Navigation badge**: shown only when something needs attention.
 
-Icons ship with the plugin (`icons.tsx`, registered as `vw-*`), so they do not depend on the host icon set.
+Layout: three columns from 1000 px, two columns from 760 px, one below that. With little history, the time axis fits the data. Icons ship with the plugin (`icons.tsx`, registered as `vw-*`).
 
 ## Storage
 
