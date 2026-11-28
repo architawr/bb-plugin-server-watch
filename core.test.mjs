@@ -59,6 +59,6 @@ test('BB tree: walks up node ancestors, classifies descendants, groups by name',
   assert.equal(part('server').rss,55);assert.equal(part('plugins').rss,30);assert.equal(part('daemon').rss,20);assert.equal(part('agents').rss,4);
   assert.equal(part('launcher').rss,1+100+2+300);assert.equal(t.rss,1+100+50+5+20+2+300+30+4);
   assert.equal(bbTree(procs2,12345,()=>''),null);
-  const g=groupProcesses([P(1,0,'node',10,2),P(2,0,'node',20,3),P(3,0,'bash',5,0)]);
-  assert.deepEqual(g.find(x=>x.name==='node'),{name:'node',count:2,cpu:5,rss:30});
+  const g=groupProcesses([P(21,1,'node',10,2),P(22,1,'node',20,3),P(23,1,'bash',5,0),P(24,2,'kworker/0',0,9)]);
+  assert.deepEqual(g.find(x=>x.name==='node'),{name:'node',count:2,cpu:5,rss:30});assert.equal(g.find(x=>x.name.startsWith('kworker')),undefined);
 });
