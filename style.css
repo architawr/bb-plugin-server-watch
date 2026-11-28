@@ -211,7 +211,7 @@
 .vw-bb-cpu { text-align: right; white-space: nowrap; }
 .vw-dim { opacity: .45; }
 .vw-caption { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted-foreground); border-top: 1px solid var(--vw-hair); padding-top: 6px; }
-.vw-trend-grow { flex: 1 1 auto; }
+.vw-trend-grow { flex: 1 1 auto; max-height: 104px; }
 
 /* processes */
 .vw-proc { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: center; padding: 3px 0; }

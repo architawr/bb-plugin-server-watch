@@ -136,6 +136,8 @@ function KV({ label, value, dot, title }: { label: ReactNode; value: ReactNode; 
   return <div className="vw-kv" title={title}><span>{dot && <i className="vw-swatch" style={{ background: dot }} />}{label}</span><b>{value}</b></div>;
 }
 
+/** Grown trends stop here so a sparse series never turns into a tall empty canvas. */
+const GROW_MAX = 104;
 type Line = { key: keyof Point; color: string; label: string; fill?: boolean; dashed?: boolean };
 type Span = { from: number; to: number; gap: number };
 function niceMax(v: number) {
@@ -146,7 +148,7 @@ function niceMax(v: number) {
 /** Trend with a dashed ceiling and a value chip, soft fill and a hover readout. */
 function Trend({ points, lines, span, max, format, height: minHeight = 44, grow }: { points: Point[]; lines: Line[]; span: Span; max?: number; format: (v: number) => string; height?: number; grow?: boolean }) {
   const [ref, width, measured] = useWidth<HTMLDivElement>();
-  const height = grow ? Math.max(minHeight, measured) : minHeight;
+  const height = grow ? Math.min(GROW_MAX, Math.max(minHeight, measured)) : minHeight;
   const [hover, setHover] = useState<number | null>(null);
   const { from, to, gap } = span;
   const top = 8, bottom = 2, plotH = height - top - bottom;
