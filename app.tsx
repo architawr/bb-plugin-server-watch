@@ -73,7 +73,7 @@ function worstPressure(s: Sample): { tone: Tone; value: number | null; label: st
 // Stale-while-revalidate: the last answer per key lives in memory (survives remounts, e.g. the
 // footer disclosure opening again) and in localStorage (survives reloads), so views paint at once.
 const memoryCache = new Map<string, unknown>();
-const STORE_PREFIX = 'vps-watch:v1:';
+const STORE_PREFIX = 'server-watch:v1:';
 function readCache<T>(key: string): T | null {
   if (memoryCache.has(key)) return memoryCache.get(key) as T;
   try {
@@ -308,7 +308,7 @@ function Page() {
     <header className="vw-head">
       <div className="vw-head-title">
         <Icon name="vw-server" aria-hidden="true" className="vw-icon vw-head-icon" />
-        <h1>{data?.label ?? 'VPS Watch'}</h1>
+        <h1>{data?.label ?? 'Server Watch'}</h1>
         <span className="vw-head-specs">{[data?.info.os?.replace(/ LTS$/, ''), s && `${s.cores ?? '?'} vCPU`, s && `${bytes(s.memoryTotal)} RAM`, s && `${bytes(s.diskTotal)} disk`].filter(Boolean).join(' · ')}</span>
       </div>
       <div className="vw-head-actions">
@@ -325,7 +325,7 @@ function Page() {
     {(error || data?.error) && <div role="alert" className="vw-alert vw-alert-bad">{error || data?.error}</div>}
     {alerts.length > 0 && <div role="status" className="vw-alert">{alerts.join(' · ')}</div>}
 
-    {!s ? <div className="vw-empty">{!data ? 'Loading metrics…' : !data.config.enabled ? 'Monitoring is paused. Turn it on in Settings → VPS Watch.' : data.config.source !== 'local' && !data.config.host ? 'Set an SSH alias in Settings → VPS Watch.' : 'The first sample arrives in a few seconds…'}</div> : <>
+    {!s ? <div className="vw-empty">{!data ? 'Loading metrics…' : !data.config.enabled ? 'Monitoring is paused. Turn it on in Settings → Server Watch.' : data.config.source !== 'local' && !data.config.host ? 'Set an SSH alias in Settings → Server Watch.' : 'The first sample arrives in a few seconds…'}</div> : <>
       <div className="vw-vitals">
         <Vital icon="vw-cpu" label="CPU" value={pct(s.cpu)} color={toneColor(s.cpu, LIMITS.cpu, '')} sub={`Load ${(load1(s) / k).toFixed(2)}/core`} />
         <Vital icon="vw-memory" label="Memory" value={pct(s.memory)} color={toneColor(s.memory, LIMITS.memory, '')} sub={`${bytes(s.memoryUsed)} / ${bytes(s.memoryTotal)}`} />
@@ -460,7 +460,7 @@ function Mini({ dismiss }: { dismiss(): void }) {
   return <div className="vw vw-mini">
     <div className="vw-mini-head">
       <span className={'vw-status is-' + state} title={state === 'live' ? 'Live' : state}><i /></span>
-      <button type="button" className="vw-mini-host" onClick={open} title={`Open dashboard for ${data?.label ?? 'the server'}`}>{data?.label ?? 'VPS Watch'}</button>
+      <button type="button" className="vw-mini-host" onClick={open} title={`Open dashboard for ${data?.label ?? 'the server'}`}>{data?.label ?? 'Server Watch'}</button>
       <span className="vw-mini-ago">{s ? ago(s.at, now).replace(' ago', '') : ''}</span>
       <button type="button" className="vw-mini-open" onClick={open} aria-label="Open dashboard" title="Open dashboard"><Icon name="vw-open" aria-hidden="true" className="vw-icon" /></button>
     </div>
@@ -540,7 +540,7 @@ function Settings() {
 
 export default definePluginApp(app => {
   for (const [name, component] of Object.entries(ICONS)) app.experimental_icons.register({ name, component });
-  app.slots.navPanel({ id: 'overview', title: 'VPS Watch', icon: 'vw-server', path: 'overview', component: Page, experimental_useBadge: useHealthBadge });
-  app.slots.settingsSection({ id: 'connection', title: 'VPS Watch', component: Settings });
+  app.slots.navPanel({ id: 'overview', title: 'Server Watch', icon: 'vw-server', path: 'overview', component: Page, experimental_useBadge: useHealthBadge });
+  app.slots.settingsSection({ id: 'connection', title: 'Server Watch', component: Settings });
   app.experimental_sidebarFooter.register({ kind: 'disclosure', id: 'mini', label: 'Server resources', icon: 'vw-activity', component: Mini });
 });

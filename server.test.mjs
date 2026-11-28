@@ -4,7 +4,7 @@ import {createFakePluginHost} from '@get-bb/plugin-sdk/testing';
 import plugin from './dist/server.js';
 
 test('v1 config migrates to local monitoring; validation, configuration, CLI and cleanup',async()=>{
- const {bb,harness}=createFakePluginHost({pluginId:'vps-watch'});
+ const {bb,harness}=createFakePluginHost({pluginId:'server-watch'});
  try {
  await bb.storage.kv.set('config',{host:'foundry',enabled:true,minutes:15,source:'history'});
  await bb.storage.kv.set('samples',[{at:1}]);

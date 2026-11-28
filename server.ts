@@ -193,11 +193,11 @@ export default async function plugin(bb: BbPluginApi) {
   const pct = (v: number | null | undefined) => v == null ? '—' : v.toFixed(1) + '%';
   const BB_PART: Record<string, string> = { server: 'server', daemon: 'host daemon', plugins: 'plugin workers', agents: 'agents & terminals', launcher: 'launcher' };
   bb.cli.register({
-    name: 'vps-watch',
+    name: 'server-watch',
     summary: 'Resource monitor for the BB server (and other VPS over SSH)',
     commands: [
-      { name: 'status', summary: 'Current metrics, pressure, BB tree and top processes from cache; never samples', usage: 'bb vps-watch status [--json]' },
-      { name: 'history', summary: 'Bucketed history for 1, 6, 24, 72 or 168 hours (JSON)', usage: 'bb vps-watch history [--hours 24]' },
+      { name: 'status', summary: 'Current metrics, pressure, BB tree and top processes from cache; never samples', usage: 'bb server-watch status [--json]' },
+      { name: 'history', summary: 'Bucketed history for 1, 6, 24, 72 or 168 hours (JSON)', usage: 'bb server-watch history [--hours 24]' },
     ],
     async run(argv) {
       if (argv[0] === 'history') {
@@ -206,7 +206,7 @@ export default async function plugin(bb: BbPluginApi) {
         const s = status(hours);
         return { exitCode: 0, stdout: JSON.stringify({ label: s.label, hours, bucketMs: s.bucketMs, points: s.series }) };
       }
-      if (argv[0] !== 'status') return { exitCode: 1, stderr: 'Usage: bb vps-watch status [--json] | bb vps-watch history [--hours 24]' };
+      if (argv[0] !== 'status') return { exitCode: 1, stderr: 'Usage: bb server-watch status [--json] | bb server-watch history [--hours 24]' };
       const s = summary();
       if (argv.includes('--json')) {
         const { coreTicks, cpuTicks, ...latestLean } = (s.latest ?? {}) as Sample;

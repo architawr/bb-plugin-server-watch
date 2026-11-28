@@ -1,4 +1,4 @@
-# VPS Watch
+# Server Watch
 
 Resource monitor for the machine that runs the BB server — and, optionally, for any other Linux VPS over SSH.
 
@@ -32,9 +32,9 @@ Samples live in the plugin's SQLite database (`samples` table), one row per meas
 
 ## CLI
 
-- `bb vps-watch status` — human-readable current metrics and top processes, from cache.
-- `bb vps-watch status --json` — the same as JSON.
-- `bb vps-watch history [--hours 1|6|24|72|168]` — bucketed chart data as JSON.
+- `bb server-watch status` — human-readable current metrics and top processes, from cache.
+- `bb server-watch status --json` — the same as JSON.
+- `bb server-watch history [--hours 1|6|24|72|168]` — bucketed chart data as JSON.
 
 ## Tests
 

@@ -1,4 +1,4 @@
-/* VPS Watch — modelled on the Vorssaint macOS stats popover and menu-bar readout:
+/* Server Watch — modelled on the Vorssaint macOS stats popover and menu-bar readout:
    hairline-divided cards, tinted tiles, "› Label ━━── value" rows with a trend
    under each (dashed ceiling + value chip), pressure pills. One screen at 1440×900. */
 .vw {

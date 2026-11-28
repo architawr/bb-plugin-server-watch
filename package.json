@@ -1,16 +1,16 @@
 {
-  "name": "bb-plugin-vps-watch",
-  "version": "0.4.0",
+  "name": "bb-plugin-server-watch",
+  "version": "0.5.0",
   "type": "module",
   "engines": {
     "bb": ">=0.47",
     "bbPluginSdk": ">=0.6.79"
   },
   "bb": {
-    "name": "VPS Watch",
-    "description": "Resource monitor for the BB server itself, or any Linux VPS over SSH. No remote agent.",
+    "name": "Server Watch",
+    "description": "See at a glance whether the machine running your BB server has headroom. CPU, memory, disk, network and pressure stall data are sampled every minute and kept for eight days. A dedicated card shows how much memory and CPU BB itself uses, split into server, plugin workers and agents. A sidebar widget keeps the main numbers one click away. Needs a Linux BB server; another Linux machine can be watched over SSH with a key you already have.",
     "branding": {
-      "icon": "Server"
+      "icon": "./icon.svg"
     },
     "server": "./server.ts",
     "app": "./app.tsx"
@@ -49,7 +49,28 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/architawr/bb-plugin-vps-watch.git"
+    "url": "https://github.com/architawr/bb-plugin-server-watch.git"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "keywords": [
+    "bb-plugin",
+    "server",
+    "monitoring",
+    "cpu",
+    "memory",
+    "disk",
+    "processes",
+    "linux",
+    "resources"
+  ],
+  "bbMarketplace": {
+    "category": "utilities",
+    "secondaryCategories": [
+      "cloud-and-remote"
+    ],
+    "screenshots": [
+      "./screenshots/dashboard.jpg",
+      "./screenshots/detail-light.jpg"
+    ]
+  }
 }
