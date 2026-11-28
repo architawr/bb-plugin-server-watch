@@ -258,10 +258,13 @@ function Page() {
     !!s.failedUnits?.length && `Failed units: ${s.failedUnits.join(', ')}`,
   ].filter(Boolean) as string[];
 
+  // "Used" is MemTotal − MemAvailable: apps + shared/tmpfs + kernel (unreclaimable slab, page tables…).
+  // File cache sits outside "used" (it is reclaimable), so it is drawn last and lighter.
   const memParts = s ? [
     { label: 'Apps', v: s.memApps, c: C.mem },
     { label: 'Shared', v: s.memShared, c: C.sys },
-    { label: 'Cache', v: s.memCache, c: 'var(--vw-cache)' },
+    { label: 'Kernel & other', v: s.memoryUsed != null ? Math.max(0, s.memoryUsed - (s.memApps ?? 0) - (s.memShared ?? 0)) : undefined, c: C.bb },
+    { label: 'Cache (free-able)', v: s.memCache, c: 'var(--vw-cache)' },
   ] : [];
   const worst = s ? worstPressure(s) : null;
 
@@ -339,6 +342,9 @@ function Page() {
           </div>
           <div className="vw-kv-grid">
             {memParts.map(p => <KV key={p.label} dot={p.c} label={p.label} value={bytes(p.v)} />)}
+          </div>
+          <div className="vw-kv-grid">
+            <KV label="Available" value={bytes(s.memoryTotal != null && s.memoryUsed != null ? s.memoryTotal - s.memoryUsed : undefined)} />
             <KV label="Swap" value={s.swapTotal ? `${bytes(s.swapUsed)} / ${bytes(s.swapTotal)}` : 'Off'} />
           </div>
           <Trend points={series} span={span} max={100} format={pct} height={56} lines={[{ key: 'memory', label: 'Used', color: C.mem, fill: true }]} />
