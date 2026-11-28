@@ -241,7 +241,11 @@ export function parseSnapshot(raw: string, previous?: Sample, previousTicks?: Pr
 }
 
 /** Top processes by CPU and by memory, deduplicated and bounded for RPC output. */
-export function topProcesses(procs: Proc[], limit = 10): Proc[] {
+/** Kernel threads (children of kthreadd, pid 2) hold no user memory and only add noise. */
+export const isKernelThread = (p: Proc) => p.pid === 2 || p.ppid === 2;
+
+export function topProcesses(all: Proc[], limit = 10): Proc[] {
+  const procs = all.filter(p => !isKernelThread(p));
   const byCpu = procs.filter(p => p.cpu != null && p.cpu > 0).sort((a, b) => b.cpu! - a.cpu!).slice(0, limit);
   const byMem = [...procs].sort((a, b) => b.rss - a.rss).slice(0, limit);
   const seen = new Set<number>(), out: Proc[] = [];
@@ -251,7 +255,8 @@ export function topProcesses(procs: Proc[], limit = 10): Proc[] {
 
 export type ProcGroup = { name: string; count: number; cpu: number | null; rss: number };
 /** Same-named processes summed, like an "Applications" view. */
-export function groupProcesses(procs: Proc[], limit = 10): ProcGroup[] {
+export function groupProcesses(all: Proc[], limit = 10): ProcGroup[] {
+  const procs = all.filter(p => !isKernelThread(p));
   const groups = new Map<string, ProcGroup>();
   for (const p of procs) {
     const g = groups.get(p.name) ?? { name: p.name, count: 0, cpu: null, rss: 0 };
@@ -259,9 +264,9 @@ export function groupProcesses(procs: Proc[], limit = 10): ProcGroup[] {
     if (p.cpu != null) g.cpu = (g.cpu ?? 0) + p.cpu;
     groups.set(p.name, g);
   }
-  const all = [...groups.values()];
-  const byCpu = all.filter(g => (g.cpu ?? 0) > 0).sort((a, b) => b.cpu! - a.cpu!).slice(0, limit);
-  const byMem = [...all].sort((a, b) => b.rss - a.rss).slice(0, limit);
+  const list = [...groups.values()];
+  const byCpu = list.filter(g => (g.cpu ?? 0) > 0).sort((a, b) => b.cpu! - a.cpu!).slice(0, limit);
+  const byMem = [...list].sort((a, b) => b.rss - a.rss).slice(0, limit);
   return [...new Map([...byCpu, ...byMem].map(g => [g.name, g])).values()];
 }
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { definePluginApp, experimental_Icon as Icon, useBbNavigate, useRpc, type ExperimentalBadge } from '@get-bb/plugin-sdk/app';
 import type { rpcContract } from './server';
 import type { BbTree, HostInfo, Proc, ProcGroup, Sample } from './core';
+import { ICONS } from './icons';
 import './style.css';
 
 type Config = { host: string; enabled: boolean; minutes: number; source: 'local' | 'ssh' | 'history' };
@@ -101,7 +102,7 @@ function KV({ label, value, indent = true }: { label: ReactNode; value: ReactNod
   return <div className={'vw-kv' + (indent ? ' vw-kv-indent' : '')}><span>{label}</span><b>{value}</b></div>;
 }
 function LinkRow({ icon, children, value, onClick, open }: { icon: string; children: ReactNode; value?: ReactNode; onClick?: () => void; open?: boolean }) {
-  const inner = <><Icon name={icon} aria-hidden="true" className="vw-icon" /><span className="vw-linkrow-text">{children}</span>{value != null && <span className="vw-linkrow-value">{value}</span>}{onClick && <Icon name="ChevronRight" aria-hidden="true" className={'vw-icon vw-chev' + (open ? ' open' : '')} />}</>;
+  const inner = <><Icon name={icon} aria-hidden="true" className="vw-icon" /><span className="vw-linkrow-text">{children}</span>{value != null && <span className="vw-linkrow-value">{value}</span>}{onClick && <Icon name="vw-chevron" aria-hidden="true" className={'vw-icon vw-chev' + (open ? ' open' : '')} />}</>;
   return onClick ? <button type="button" className="vw-linkrow" onClick={onClick} aria-expanded={open}>{inner}</button> : <div className="vw-linkrow">{inner}</div>;
 }
 
@@ -177,7 +178,7 @@ function UsageRow({ label, value, color, children, trend, detail }: { label: str
   const [open, setOpen] = useState(false);
   return <div className="vw-usage">
     <button type="button" className="vw-usage-head" onClick={() => detail && setOpen(o => !o)} aria-expanded={detail ? open : undefined} disabled={!detail}>
-      <Icon name="ChevronRight" aria-hidden="true" className={'vw-icon vw-chev' + (open ? ' open' : '') + (detail ? '' : ' hidden')} />
+      <Icon name="vw-chevron" aria-hidden="true" className={'vw-icon vw-chev' + (open ? ' open' : '') + (detail ? '' : ' hidden')} />
       <span className="vw-usage-label">{label}</span>
       <Bar value={value} color={color} />
       <span className="vw-usage-value">{children ?? pct(value)}</span>
@@ -248,7 +249,7 @@ function Page() {
   return <div className="vw vw-page">
     <header className="vw-head">
       <div className="vw-title">
-        <div className="vw-eyebrow"><Icon name="Server" aria-hidden="true" className="vw-icon" />{data?.config.source === 'local' ? 'Сервер BB' : data?.config.source === 'history' ? 'VPS · история сборщика' : 'VPS · SSH'}</div>
+        <div className="vw-eyebrow"><Icon name="vw-server" aria-hidden="true" className="vw-icon" />{data?.config.source === 'local' ? 'Сервер BB' : data?.config.source === 'history' ? 'VPS · история сборщика' : 'VPS · SSH'}</div>
         <h1>{data?.label ?? '…'}</h1>
         <div className="vw-sub">{[data?.info.os, s && `${s.cores ?? '?'} vCPU`, s && `${bytes(s.memoryTotal, 0)} RAM`, s && `${bytes(s.diskTotal, 0)} диск`].filter(Boolean).join(' · ')}</div>
       </div>
@@ -258,7 +259,7 @@ function Page() {
         <button className="vw-iconbtn" title="Сделать замер сейчас" aria-label="Обновить" disabled={pending || !data?.config.enabled} onClick={async () => {
           setPending(true);
           try { await rpc.call('refresh', null); await reload(); } catch (e) { setError(String(e)); } finally { setPending(false); }
-        }}><Icon name="RefreshCw" aria-hidden="true" className={'vw-icon' + (pending ? ' vw-spin' : '')} /></button>
+        }}><Icon name="vw-refresh" aria-hidden="true" className={'vw-icon' + (pending ? ' vw-spin' : '')} /></button>
       </div>
     </header>
 
@@ -268,10 +269,10 @@ function Page() {
     {!s ? <div className="vw-empty">{!data ? 'Загрузка метрик…' : !data.config.enabled ? 'Мониторинг на паузе. Включите его в Settings → VPS Watch.' : data.config.source !== 'local' && !data.config.host ? 'Укажите SSH alias в Settings → VPS Watch.' : 'Первый замер появится через несколько секунд…'}</div> : <>
       <Section title="Давление" action={<span className="vw-hint" title="Pressure Stall Information: доля времени, когда задачи ждали ресурс (avg10)">PSI · 10 с</span>}>
         <div className="vw-tiles">
-          <Tile icon="Cpu" label="CPU" value={pct(s.psi?.cpu, 1)} color={toneColor(s.psi?.cpu, 10, 30, '')} sub={<Pill level={pressure(s.psi?.cpu, 10, 30)} />} />
-          <Tile icon="MemoryStick" label="Память" value={pct(s.psi?.memory, 1)} color={toneColor(s.psi?.memory, 1, 10, '')} sub={<Pill level={pressure(s.psi?.memory, 1, 10)} />} />
-          <Tile icon="HardDrive" label="Диск IO" value={pct(s.psi?.io, 1)} color={toneColor(s.psi?.io, 5, 20, '')} sub={<Pill level={pressure(s.psi?.io, 5, 20)} />} />
-          <Tile icon="Gauge" label="Load / ядро" value={(Number(s.load.split(' ')[0]) / k).toFixed(2)} color={toneColor(Number(s.load.split(' ')[0]) / k * 100, 80, 120, '')} sub={<span className="vw-muted">{s.load}</span>} />
+          <Tile icon="vw-cpu" label="CPU" value={pct(s.psi?.cpu, 1)} color={toneColor(s.psi?.cpu, 10, 30, '')} sub={<Pill level={pressure(s.psi?.cpu, 10, 30)} />} />
+          <Tile icon="vw-memory" label="Память" value={pct(s.psi?.memory, 1)} color={toneColor(s.psi?.memory, 1, 10, '')} sub={<Pill level={pressure(s.psi?.memory, 1, 10)} />} />
+          <Tile icon="vw-disk" label="Диск IO" value={pct(s.psi?.io, 1)} color={toneColor(s.psi?.io, 5, 20, '')} sub={<Pill level={pressure(s.psi?.io, 5, 20)} />} />
+          <Tile icon="vw-gauge" label="Load / ядро" value={(Number(s.load.split(' ')[0]) / k).toFixed(2)} color={toneColor(Number(s.load.split(' ')[0]) / k * 100, 80, 120, '')} sub={<span className="vw-muted">{s.load}</span>} />
         </div>
         {trend([{ key: 'psiCpu', label: 'CPU', color: C.cpu }, { key: 'psiMemory', label: 'Память', color: C.mem }, { key: 'psiIo', label: 'IO', color: C.disk }], v => pct(v, v < 10 ? 1 : 0), undefined, 46)}
       </Section>
@@ -316,13 +317,23 @@ function Page() {
             {(s.swapInRate || s.swapOutRate) ? <KV label="Swap in / out" value={`${rate(s.swapInRate)} / ${rate(s.swapOutRate)}`} /> : null}
             {trend([{ key: 'memory', label: 'занято', color: C.mem, fill: true }], v => pct(v), 100, 64)}
           </Section>
+          <Section title="Система">
+            <LinkRow icon="vw-clock">Работает {uptime(s.uptime)}</LinkRow>
+            {data.info.cpuModel && <LinkRow icon="vw-cpu" value={`${k} vCPU`}>{data.info.cpuModel}</LinkRow>}
+            {(data.info.os || data.info.kernel) && <LinkRow icon="vw-server" value={data.info.kernel}>{data.info.os ?? 'Linux'}</LinkRow>}
+            <LinkRow icon="vw-list" value={num(s.processes)}>Процессы</LinkRow>
+            <LinkRow icon="vw-shield" value={<span style={s.oomKills ? { color: C.bad } : undefined}>{num(s.oomKills)}</span>}>OOM-kills с загрузки</LinkRow>
+            {s.failedUnits && <LinkRow icon={s.failedUnits.length ? 'vw-alert' : 'vw-check'} value={<span style={{ color: s.failedUnits.length ? C.bad : C.good }}>{s.failedUnits.length ? s.failedUnits.length : 'все работают'}</span>}
+              onClick={s.failedUnits.length ? () => setUnitsOpen(o => !o) : undefined} open={unitsOpen}>Сервисы systemd</LinkRow>}
+            {unitsOpen && s.failedUnits && <div className="vw-units">{s.failedUnits.map(u => <code key={u}>{u}</code>)}</div>}
+          </Section>
         </div>
 
         <div className="vw-col">
           <Section title="Сеть и диск" action={s.iface && <span className="vw-hint">{s.iface}</span>}>
             <div className="vw-tiles vw-tiles-2">
-              <Tile icon="ArrowDown" label="Входящий" value={rate(s.rxRate)} color={C.net} />
-              <Tile icon="ArrowUp" label="Исходящий" value={rate(s.txRate)} color={C.net2} />
+              <Tile icon="vw-down" label="Входящий" value={rate(s.rxRate)} color={C.net} />
+              <Tile icon="vw-up" label="Исходящий" value={rate(s.txRate)} color={C.net2} />
             </div>
             {trend([{ key: 'rx', label: 'входящий', color: C.net, fill: true }, { key: 'tx', label: 'исходящий', color: C.net2 }], rate, undefined, 58)}
             <div className="vw-kv-block">
@@ -336,7 +347,7 @@ function Page() {
           </Section>
 
           {data.bb && <Section title="Сам BB" action={<span className="vw-hint">{bytes(data.bb.rss)} · {data.bb.count} процессов</span>}>
-            {data.bb.parts.map(p => <div key={p.part} className="vw-bbrow">
+            {data.bb.parts.filter(p => p.rss >= 1024 * 1024).map(p => <div key={p.part} className="vw-bbrow">
               <div className="vw-bbrow-text"><b>{BB_PARTS[p.part].label}</b><small>{p.count > 1 ? `${p.count} процессов · ` : ''}{BB_PARTS[p.part].hint}</small></div>
               <Bar value={100 * p.rss / data.bb!.rss} color={C.bb} />
               <div className="vw-bbrow-num"><b>{bytes(p.rss)}</b><small>{p.cpu == null ? '—' : pct(p.cpu * k, p.cpu * k < 10 ? 1 : 0)} CPU</small></div>
@@ -361,16 +372,6 @@ function Page() {
         <p className="vw-muted vw-note">CPU в процентах одного ядра, как в top: 200% = два ядра. {data.procsAt ? 'Снимок ' + ago(data.procsAt, now) + '.' : ''}</p>
       </Section>}
 
-      <Section title="Система">
-        <LinkRow icon="Clock">Работает {uptime(s.uptime)}</LinkRow>
-        {data.info.cpuModel && <LinkRow icon="Cpu" value={`${k} vCPU`}>{data.info.cpuModel}</LinkRow>}
-        {(data.info.os || data.info.kernel) && <LinkRow icon="Server" value={data.info.kernel}>{data.info.os ?? 'Linux'}</LinkRow>}
-        <LinkRow icon="ListTree" value={num(s.processes)}>Процессы</LinkRow>
-        <LinkRow icon="ShieldAlert" value={<span style={s.oomKills ? { color: C.bad } : undefined}>{num(s.oomKills)}</span>}>OOM-kills с загрузки</LinkRow>
-        {s.failedUnits && <LinkRow icon={s.failedUnits.length ? 'CircleAlert' : 'CircleCheck'} value={<span style={{ color: s.failedUnits.length ? C.bad : C.good }}>{s.failedUnits.length ? s.failedUnits.length : 'все работают'}</span>}
-          onClick={s.failedUnits.length ? () => setUnitsOpen(o => !o) : undefined} open={unitsOpen}>Сервисы systemd</LinkRow>}
-        {unitsOpen && s.failedUnits && <div className="vw-units">{s.failedUnits.map(u => <code key={u}>{u}</code>)}</div>}
-      </Section>
     </>}
 
     <footer className="vw-foot vw-muted">
@@ -395,11 +396,11 @@ function Mini({ dismiss }: { dismiss(): void }) {
   const pts: Point[] = (data?.spark ?? []).map(p => ({ at: p.at, cpu: p.cpu, memory: p.memory, disk: p.disk } as unknown as Point));
   const to = now, from = to - 3600000, gap = 180000;
   return <div className="vw vw-mini">
-    {!s ? <div className="vw-muted vw-mini-empty">{data?.error ?? 'Нет замеров'}</div> : <>
+    {!s ? <div className="vw-muted vw-mini-empty">{!data ? 'Загрузка…' : data.error ?? 'Ждём первый замер'}</div> : <>
       <Section title={data!.label} action={<span className={'vw-status is-' + (data!.error ? 'error' : data!.stale ? 'stale' : 'live')}><i />{ago(s.at, now)}</span>}>
         <div className="vw-tiles vw-tiles-2">
-          <Tile icon="Cpu" label="CPU" value={pct(s.cpu)} color={toneColor(s.cpu, 75, 92, '')} />
-          <Tile icon="Gauge" label="Load" value={s.load.split(' ')[0]} color={toneColor(Number(s.load.split(' ')[0]) / cores(s) * 100, 80, 120, '')} />
+          <Tile icon="vw-cpu" label="CPU" value={pct(s.cpu)} color={toneColor(s.cpu, 75, 92, '')} />
+          <Tile icon="vw-gauge" label="Load" value={s.load.split(' ')[0]} color={toneColor(Number(s.load.split(' ')[0]) / cores(s) * 100, 80, 120, '')} />
         </div>
       </Section>
       <Section title="Использование">
@@ -416,10 +417,10 @@ function Mini({ dismiss }: { dismiss(): void }) {
         <KV label="Swap" value={s.swapTotal ? bytes(s.swapUsed) : 'отключён'} />
         <Trend points={pts} lines={[{ key: 'memory', label: 'RAM', color: C.mem, fill: true }]} from={from} to={to} gap={gap} max={100} format={v => pct(v)} height={44} />
       </Section>
-      {data!.bb && <LinkRow icon="Boxes" value={bytes(data!.bb.rss)}>Сам BB</LinkRow>}
-      <LinkRow icon="Clock">Работает {uptime(s.uptime)}</LinkRow>
+      {data!.bb && <LinkRow icon="vw-boxes" value={bytes(data!.bb.rss)}>Сам BB</LinkRow>}
+      <LinkRow icon="vw-clock">Работает {uptime(s.uptime)}</LinkRow>
     </>}
-    <LinkRow icon="LayoutDashboard" onClick={() => { dismiss(); navigate.toPluginPanel('overview'); }}>Открыть дашборд</LinkRow>
+    <LinkRow icon="vw-dashboard" onClick={() => { dismiss(); navigate.toPluginPanel('overview'); }}>Открыть дашборд</LinkRow>
   </div>;
 }
 
@@ -478,7 +479,8 @@ function Settings() {
 }
 
 export default definePluginApp(app => {
-  app.slots.navPanel({ id: 'overview', title: 'VPS Watch', icon: 'Server', path: 'overview', component: Page, experimental_useBadge: useHealthBadge });
+  for (const [name, component] of Object.entries(ICONS)) app.experimental_icons.register({ name, component });
+  app.slots.navPanel({ id: 'overview', title: 'VPS Watch', icon: 'vw-server', path: 'overview', component: Page, experimental_useBadge: useHealthBadge });
   app.slots.settingsSection({ id: 'connection', title: 'VPS Watch', component: Settings });
-  app.experimental_sidebarFooter.register({ kind: 'disclosure', id: 'mini', label: 'Ресурсы сервера', icon: 'Activity', component: Mini });
+  app.experimental_sidebarFooter.register({ kind: 'disclosure', id: 'mini', label: 'Ресурсы сервера', icon: 'vw-activity', component: Mini });
 });
