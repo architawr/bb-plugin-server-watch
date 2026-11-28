@@ -144,7 +144,7 @@
 .vw-kv { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 12.5px; min-width: 0; }
 .vw-kv > span { color: var(--vw-text-2); display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 .vw-kv > b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vw-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 22px; font-size: 12px; }
+.vw-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; font-size: 12px; }
 .vw-kv-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .vw-swatch { width: 8px; height: 8px; border-radius: 2.5px; display: inline-block; }
 .vw-note { font-size: 11.5px; }

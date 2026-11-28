@@ -368,7 +368,7 @@ function Page() {
             </> : undefined} />
         </Card>
 
-        <Card title={<>Memory <Pill t={memoryPressure(s)} text={`${TONE_LABEL[memoryPressure(s)]} pressure`} /></>} className="vw-a-mem" aside={<><span className="vw-muted">{bytes(s.memoryUsed)} / {bytes(s.memoryTotal)}</span><b className="vw-mem-pct" style={{ color: toneColor(s.memory, LIMITS.memory, '') }}>{pct(s.memory)}</b></>}>
+        <Card title={<>Memory <Pill t={memoryPressure(s)} text={`${TONE_LABEL[memoryPressure(s)]} pressure`} /></>} className="vw-a-mem" aside={<><b className="vw-mem-pct" title={`${bytes(s.memoryUsed)} of ${bytes(s.memoryTotal)} used`} style={{ color: toneColor(s.memory, LIMITS.memory, '') }}>{pct(s.memory)}</b></>}>
           <div className="vw-stack" role="img" aria-label="Memory composition">
             {memParts.map(p => p.v && s.memoryTotal ? <i key={p.label} title={`${p.label}: ${bytes(p.v)}`} style={{ width: 100 * p.v / s.memoryTotal + '%', background: p.c }} /> : null)}
           </div>
