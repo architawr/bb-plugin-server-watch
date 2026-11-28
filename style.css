@@ -182,7 +182,8 @@
 .vw-mini { display: flex; flex-direction: column; gap: 9px; padding: 12px; min-width: 240px; }
 .vw-mini-head { display: flex; align-items: center; gap: 7px; font-size: 13px; }
 .vw-mini-head b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vw-mini-head .vw-muted { margin-left: auto; font-size: 11px; }
+.vw-mini-head .vw-muted { margin-left: auto; font-size: 11px; white-space: nowrap; flex: none; }
+.vw-mini-head .vw-dot { margin-right: 2px; }
 .vw-mini-row { display: grid; grid-template-columns: 38px 1fr 40px; align-items: center; gap: 2px 8px; font-size: 12px; }
 .vw-mini-row span { color: var(--muted-foreground); }
 .vw-mini-row b { text-align: right; font-weight: 600; }

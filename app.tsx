@@ -150,7 +150,7 @@ function Chart({ title, points, lines, hours, bucketMs, now, max, format, value,
         </linearGradient>)}</defs>
         {[0, .5, 1].map(f => <g key={f} className="vw-grid">
           <line x1={left} x2={width - right} y1={y(yMax * f)} y2={y(yMax * f)} />
-          {f > 0 && <text x={width - right - 2} y={y(yMax * f) + 12} textAnchor="end">{format(yMax * f)}</text>}
+          {f > 0 && <text x={left + 2} y={y(yMax * f) + 12}>{format(yMax * f)}</text>}
         </g>)}
         {reference && <line className="vw-ref" x1={left} x2={width - right} y1={y(reference.y)} y2={y(reference.y)} />}
         {lines.map(l => path(l.key).map((seg, i) => {
