@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { defineRpcContract, type BbPluginApi } from '@get-bb/plugin-sdk';
 import { z } from 'zod';
 import { historyCommand } from './history-command';
-import { collect, collectLocal, parseSnapshot, topProcesses, type Proc, type ProcTicks, type Sample } from './core';
+import { bbTree, collect, collectLocal, groupProcesses, parseSnapshot, topProcesses, type BbTree, type HostInfo, type Proc, type ProcGroup, type ProcTicks, type Sample } from './core';
 
 const configSchema = z.object({
   host: z.string().regex(/^$|^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/),
@@ -13,29 +14,31 @@ const configSchema = z.object({
 type Config = z.infer<typeof configSchema>;
 const DEFAULT_CONFIG: Config = { host: '', enabled: true, minutes: 1, source: 'local' };
 
-const num = z.number().nullable().optional();
-const sampleSchema = z.object({
+// Required fields are validated; optional metrics (see Sample in core.ts) pass through as stored.
+const sampleSchema = z.looseObject({
   at: z.number(), cpu: z.number().nullable(), memory: z.number(), disk: z.number(), inode: z.number(), uptime: z.number(), load: z.string(), total: z.number(), idle: z.number(),
-  memoryUsed: z.number().optional(), memoryTotal: z.number().optional(), diskUsed: z.number().optional(), diskTotal: z.number().optional(), diskAvailable: z.number().optional(),
-  inodeUsed: z.number().optional(), inodeTotal: z.number().optional(), cores: z.number().optional(),
-  swapUsed: z.number().optional(), swapTotal: z.number().optional(),
-  waitTicks: z.number().optional(), stealTicks: z.number().optional(), iowait: num, steal: num,
-  iface: z.string().optional(), netRx: z.number().optional(), netTx: z.number().optional(), rxRate: num, txRate: num,
-  ioRead: z.number().optional(), ioWrite: z.number().optional(), readRate: num, writeRate: num,
-  processes: z.number().optional(),
 });
-const procSchema = z.object({ pid: z.number(), name: z.string(), state: z.string(), cpu: z.number().nullable(), rss: z.number(), threads: z.number() });
+const procSchema = z.object({ pid: z.number(), ppid: z.number().optional(), name: z.string(), state: z.string(), cpu: z.number().nullable(), rss: z.number(), threads: z.number() });
+const groupSchema = z.object({ name: z.string(), count: z.number(), cpu: z.number().nullable(), rss: z.number() });
+const bbPart = z.object({ part: z.enum(['server', 'daemon', 'plugins', 'agents', 'launcher']), count: z.number(), cpu: z.number().nullable(), rss: z.number() });
+const bbSchema = z.object({ root: z.number(), parts: z.array(bbPart), rss: z.number(), cpu: z.number().nullable(), count: z.number() });
+const infoSchema = z.object({ kernel: z.string().optional(), os: z.string().optional(), cpuModel: z.string().optional() });
+const n = z.number().nullable();
 /** One chart point: a bucket average, with the CPU peak inside the bucket. */
-const pointSchema = z.object({ at: z.number(), cpu: z.number().nullable(), cpuMax: z.number().nullable(), memory: z.number().nullable(), swap: z.number().nullable(), disk: z.number().nullable(), load: z.number().nullable(), iowait: z.number().nullable(), rx: z.number().nullable(), tx: z.number().nullable(), read: z.number().nullable(), write: z.number().nullable() });
+const pointSchema = z.object({
+  at: z.number(), cpu: n, cpuMax: n, user: n, system: n, iowait: n, steal: n, memory: n, swap: n, disk: n, load: n,
+  rx: n, tx: n, read: n, write: n, psiCpu: n, psiMemory: n, psiIo: n, tcp: n, bbRss: n, bbCpu: n, apps: n, cache: n,
+});
 type Point = z.infer<typeof pointSchema>;
 const historyInfo = z.object({ bytes: z.number(), files: z.number(), limitBytes: z.number() });
 const summarySchema = z.object({
   config: configSchema, label: z.string(), latest: sampleSchema.nullable(), error: z.string().nullable(), attempt: z.number().nullable(), busy: z.boolean(), stale: z.boolean(),
-  spark: z.array(z.object({ at: z.number(), cpu: z.number().nullable(), memory: z.number() })),
+  spark: z.array(z.object({ at: z.number(), cpu: n, memory: z.number(), disk: z.number() })),
+  info: infoSchema, bb: bbSchema.nullable(),
 });
 const statusSchema = summarySchema.extend({
   hours: z.number(), bucketMs: z.number(), intervalMs: z.number(), stored: z.number(), oldest: z.number().nullable(),
-  series: z.array(pointSchema), procs: z.array(procSchema), procsAt: z.number().nullable(), history: historyInfo.nullable(),
+  series: z.array(pointSchema), procs: z.array(procSchema), groups: z.array(groupSchema), procsAt: z.number().nullable(), history: historyInfo.nullable(),
 });
 const RANGES = [1, 6, 24, 72, 168] as const;
 const MAX_POINTS = 240;
@@ -48,6 +51,10 @@ export const rpcContract = defineRpcContract({
   refresh: { input: z.null(), output: z.boolean() },
 });
 
+function readCmdline(pid: number): string {
+  try { return readFileSync(`/proc/${pid}/cmdline`, 'utf8').slice(0, 4096).replace(/\0/g, ' '); } catch { return ''; }
+}
+
 export default async function plugin(bb: BbPluginApi) {
   const db = bb.storage.database();
   bb.storage.migrate(db, [`CREATE TABLE IF NOT EXISTS samples (at INTEGER PRIMARY KEY, data TEXT NOT NULL)`]);
@@ -59,7 +66,7 @@ export default async function plugin(bb: BbPluginApi) {
   const stats = db.prepare(`SELECT COUNT(*) AS n, MIN(at) AS oldest FROM samples`);
   const readSample = (row: unknown): Sample | null => {
     const parsed = sampleSchema.safeParse(JSON.parse((row as { data: string }).data));
-    return parsed.success ? parsed.data as Sample : null;
+    return parsed.success ? parsed.data as unknown as Sample : null;
   };
 
   // v1 stored config + up to 288 samples in kv and watched a remote host over SSH.
@@ -77,7 +84,8 @@ export default async function plugin(bb: BbPluginApi) {
   }
 
   let latest: Sample | null = (() => { const row = lastRow.get(); return row ? readSample(row) : null; })();
-  let ticks: ProcTicks | undefined, procs: Proc[] = [], procsAt: number | null = null;
+  let info: HostInfo = infoSchema.safeParse(await bb.storage.kv.get('info')).data ?? {};
+  let ticks: ProcTicks | undefined, procs: Proc[] = [], groups: ProcGroup[] = [], tree: BbTree | null = null, procsAt: number | null = null;
   let error: string | null = null, attempt: number | null = null, busy = false;
   let history: z.infer<typeof historyInfo> | null = null;
   let lastAttempt = 0, disposed = false, generation = 0;
@@ -101,14 +109,18 @@ export default async function plugin(bb: BbPluginApi) {
       if (disposed || version !== generation) return;
       if (source === 'history') {
         const value = JSON.parse(raw);
-        const samples = z.array(sampleSchema).min(1).max(2400).parse(value.samples) as Sample[];
+        const samples = z.array(sampleSchema).min(1).max(2400).parse(value.samples) as unknown as Sample[];
         history = historyInfo.parse(value);
         db.transaction(() => { for (const s of samples) insert.run(Math.round(s.at), JSON.stringify(s)); })();
         latest = samples.at(-1)!;
       } else {
         const snap = parseSnapshot(raw, latest ?? undefined, ticks);
+        tree = source === 'local' ? bbTree(snap.procs, process.pid, readCmdline) : null;
+        if (tree) { snap.sample.bbRss = tree.rss; snap.sample.bbCpu = tree.cpu; }
         insert.run(Math.round(snap.sample.at), JSON.stringify(snap.sample));
-        latest = snap.sample; ticks = snap.ticks; procs = topProcesses(snap.procs); procsAt = snap.sample.at; history = null;
+        latest = snap.sample; ticks = snap.ticks; procsAt = snap.sample.at; history = null;
+        procs = topProcesses(snap.procs); groups = groupProcesses(snap.procs);
+        if (JSON.stringify(snap.info) !== JSON.stringify(info)) { info = snap.info; await bb.storage.kv.set('info', info); }
       }
       prune.run(Date.now() - RETENTION_MS);
       error = null;
@@ -138,23 +150,27 @@ export default async function plugin(bb: BbPluginApi) {
       return {
         at: Math.round(list.reduce((sum, s) => sum + s.at, 0) / list.length),
         cpu: avg(list, s => s.cpu), cpuMax: cpus.length ? Math.max(...cpus) : null,
+        user: avg(list, s => s.user), system: avg(list, s => s.system), iowait: avg(list, s => s.iowait), steal: avg(list, s => s.steal),
         memory: avg(list, s => s.memory), disk: avg(list, s => s.disk),
         swap: avg(list, s => s.swapTotal ? 100 * (s.swapUsed ?? 0) / s.swapTotal : null),
-        load: avg(list, s => Number(s.load.split(' ')[0])), iowait: avg(list, s => s.iowait),
+        apps: avg(list, s => s.memApps), cache: avg(list, s => s.memCache),
+        load: avg(list, s => Number(s.load.split(' ')[0])),
         rx: avg(list, s => s.rxRate), tx: avg(list, s => s.txRate), read: avg(list, s => s.readRate), write: avg(list, s => s.writeRate),
+        psiCpu: avg(list, s => s.psi?.cpu), psiMemory: avg(list, s => s.psi?.memory), psiIo: avg(list, s => s.psi?.io),
+        tcp: avg(list, s => s.tcp), bbRss: avg(list, s => s.bbRss), bbCpu: avg(list, s => s.bbCpu),
       };
     });
     return { points, bucketMs };
   }
 
   const summary = () => ({
-    config, label: label(), latest, error, attempt, busy, stale: isStale(),
-    spark: samplesSince(Date.now() - 3600000).map(s => ({ at: s.at, cpu: s.cpu, memory: s.memory })).slice(-120),
+    config, label: label(), latest, error, attempt, busy, stale: isStale(), info, bb: tree,
+    spark: samplesSince(Date.now() - 3600000).map(s => ({ at: s.at, cpu: s.cpu, memory: s.memory, disk: s.disk })).slice(-120),
   });
   const status = (hours = 6) => {
     const { points, bucketMs } = series(hours);
-    const info = stats.get() as { n: number; oldest: number | null };
-    return { ...summary(), hours, bucketMs, intervalMs: intervalMs(), stored: info.n, oldest: info.oldest, series: points, procs, procsAt, history };
+    const st = stats.get() as { n: number; oldest: number | null };
+    return { ...summary(), hours, bucketMs, intervalMs: intervalMs(), stored: st.n, oldest: st.oldest, series: points, procs, groups, procsAt, history };
   };
 
   bb.rpc.register(rpcContract, {
@@ -165,21 +181,22 @@ export default async function plugin(bb: BbPluginApi) {
       generation++; for (const c of controllers) c.abort();
       config = next; lastAttempt = 0; error = null;
       await bb.storage.kv.set('config', config);
-      if (changed) { clear.run(); latest = null; ticks = undefined; procs = []; procsAt = null; history = null; }
+      if (changed) { clear.run(); latest = null; ticks = undefined; procs = []; groups = []; tree = null; procsAt = null; history = null; info = {}; await bb.storage.kv.delete('info'); }
       void poll();
       return true;
     },
     refresh: async () => { await poll(true); return true; },
   });
 
-  const fmtBytes = (n: number | undefined) => n == null ? '—' : n >= 1024 ** 3 ? (n / 1024 ** 3).toFixed(1) + ' GiB' : (n / 1024 ** 2).toFixed(0) + ' MiB';
-  const fmtRate = (n: number | null | undefined) => n == null ? '—' : n >= 1024 ** 2 ? (n / 1024 ** 2).toFixed(1) + ' MiB/s' : (n / 1024).toFixed(0) + ' KiB/s';
-  const pct = (n: number | null | undefined) => n == null ? '—' : n.toFixed(1) + '%';
+  const fmtBytes = (v: number | undefined) => v == null ? '—' : v >= 1024 ** 3 ? (v / 1024 ** 3).toFixed(1) + ' GiB' : (v / 1024 ** 2).toFixed(0) + ' MiB';
+  const fmtRate = (v: number | null | undefined) => v == null ? '—' : v >= 1024 ** 2 ? (v / 1024 ** 2).toFixed(1) + ' MiB/s' : (v / 1024).toFixed(0) + ' KiB/s';
+  const pct = (v: number | null | undefined) => v == null ? '—' : v.toFixed(1) + '%';
+  const BB_PART: Record<string, string> = { server: 'server', daemon: 'host daemon', plugins: 'plugin workers', agents: 'agents & terminals', launcher: 'launcher' };
   bb.cli.register({
     name: 'vps-watch',
     summary: 'Мониторинг ресурсов сервера BB (и других VPS по SSH)',
     commands: [
-      { name: 'status', summary: 'Текущие метрики и топ процессов из кеша, без нового замера', usage: 'bb vps-watch status [--json]' },
+      { name: 'status', summary: 'Текущие метрики, давление, BB и топ процессов из кеша, без нового замера', usage: 'bb vps-watch status [--json]' },
       { name: 'history', summary: 'Сжатая история за 1, 6, 24, 72 или 168 часов (JSON)', usage: 'bb vps-watch history [--hours 24]' },
     ],
     async run(argv) {
@@ -191,20 +208,31 @@ export default async function plugin(bb: BbPluginApi) {
       }
       if (argv[0] !== 'status') return { exitCode: 1, stderr: 'Usage: bb vps-watch status [--json] | bb vps-watch history [--hours 24]' };
       const s = summary();
-      if (argv.includes('--json')) return { exitCode: 0, stdout: JSON.stringify({ ...s, spark: undefined, procs, procsAt }) };
+      if (argv.includes('--json')) {
+        const { coreTicks, cpuTicks, ...latestLean } = (s.latest ?? {}) as Sample;
+        void coreTicks; void cpuTicks;
+        return { exitCode: 0, stdout: JSON.stringify({ ...s, latest: s.latest ? latestLean : null, spark: undefined, procs, groups, procsAt }) };
+      }
       const l = s.latest;
       if (!l) return { exitCode: 0, stdout: `${s.label}: замеров ещё нет${s.error ? ' · ошибка: ' + s.error : ''}\n` };
       const lines = [
         `${s.label} · ${config.source} · замер ${new Date(l.at).toISOString()}${s.stale ? ' · УСТАРЕЛ' : ''}${s.error ? ' · ошибка: ' + s.error : ''}`,
-        `CPU    ${pct(l.cpu)} of ${l.cores ?? '?'} vCPU · load ${l.load} · iowait ${pct(l.iowait)} · steal ${pct(l.steal)}`,
-        `RAM    ${pct(l.memory)} · ${fmtBytes(l.memoryUsed)} / ${fmtBytes(l.memoryTotal)} · swap ${fmtBytes(l.swapUsed)} / ${fmtBytes(l.swapTotal)}`,
-        `Disk / ${pct(l.disk)} · ${fmtBytes(l.diskUsed)} / ${fmtBytes(l.diskTotal)} · free ${fmtBytes(l.diskAvailable)} · inodes ${pct(l.inode)}`,
-        `Net    ${l.iface ?? '—'} ↓ ${fmtRate(l.rxRate)} ↑ ${fmtRate(l.txRate)} · IO read ${fmtRate(l.readRate)} write ${fmtRate(l.writeRate)}`,
+        [info.os, info.kernel && 'kernel ' + info.kernel, info.cpuModel].filter(Boolean).join(' · '),
+        `CPU    ${pct(l.cpu)} of ${l.cores ?? '?'} vCPU · user ${pct(l.user)} · system ${pct(l.system)} · iowait ${pct(l.iowait)} · steal ${pct(l.steal)} · load ${l.load}`,
+        `RAM    ${pct(l.memory)} · ${fmtBytes(l.memoryUsed)} / ${fmtBytes(l.memoryTotal)} · apps ${fmtBytes(l.memApps)} · cache ${fmtBytes(l.memCache)} · shared ${fmtBytes(l.memShared)} · swap ${fmtBytes(l.swapUsed)} / ${fmtBytes(l.swapTotal)}`,
+        `PSI    cpu ${pct(l.psi?.cpu)} · memory ${pct(l.psi?.memory)} · io ${pct(l.psi?.io)} (some, avg10)`,
+        `Disk / ${pct(l.disk)} · ${fmtBytes(l.diskUsed)} / ${fmtBytes(l.diskTotal)} · free ${fmtBytes(l.diskAvailable)} · inodes ${pct(l.inode)} · IO R ${fmtRate(l.readRate)} W ${fmtRate(l.writeRate)}`,
+        `Net    ${l.iface ?? '—'} ↓ ${fmtRate(l.rxRate)} ↑ ${fmtRate(l.txRate)} · TCP ${l.tcp ?? '—'} (time-wait ${l.tcpTimeWait ?? '—'}) · open files ${l.openFiles ?? '—'}`,
+        `Kernel OOM kills since boot ${l.oomKills ?? '—'} · swap in/out ${fmtRate(l.swapInRate)} / ${fmtRate(l.swapOutRate)} · failed units ${l.failedUnits ? (l.failedUnits.length ? l.failedUnits.join(', ') : '0') : '—'}`,
         `Uptime ${Math.floor(l.uptime / 86400)}d ${Math.floor(l.uptime % 86400 / 3600)}h · ${l.processes ?? '?'} processes`,
-      ];
+      ].filter(Boolean);
+      if (tree) {
+        lines.push('', `BB     ${fmtBytes(tree.rss)} · CPU ${tree.cpu == null ? '—' : (tree.cpu * (l.cores ?? 1)).toFixed(1) + '% of one core'} · ${tree.count} processes`);
+        for (const p of tree.parts) lines.push(`  ${BB_PART[p.part].padEnd(20)} ${fmtBytes(p.rss).padEnd(9)} ${p.count} proc`);
+      }
       if (procs.length) {
         lines.push('', 'PID      CPU%    RSS       NAME');
-        for (const p of [...procs].sort((a, b) => (b.cpu ?? -1) - (a.cpu ?? -1)).slice(0, 10)) lines.push(`${String(p.pid).padEnd(8)} ${pct(p.cpu).padEnd(7)} ${fmtBytes(p.rss).padEnd(9)} ${p.name}`);
+        for (const p of [...procs].sort((a, b) => (b.cpu ?? -1) - (a.cpu ?? -1)).slice(0, 10)) lines.push(`${String(p.pid).padEnd(8)} ${pct(p.cpu == null ? null : p.cpu * (l.cores ?? 1)).padEnd(7)} ${fmtBytes(p.rss).padEnd(9)} ${p.name}`);
       }
       return { exitCode: 0, stdout: lines.join('\n') + '\n' };
     },
