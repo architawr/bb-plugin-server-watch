@@ -1,14 +1,14 @@
 {
   "name": "bb-plugin-vps-watch",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "engines": {
     "bb": ">=0.47",
     "bbPluginSdk": ">=0.6.79"
   },
   "bb": {
-    "name": "VPS Watch Lite",
-    "description": "Lightweight Linux VPS monitoring over SSH. No remote agent.",
+    "name": "VPS Watch",
+    "description": "Resource monitor for the BB server itself, or any Linux VPS over SSH. No remote agent.",
     "branding": {
       "icon": "Server"
     },

@@ -1,17 +1,11 @@
 ## What you get
 
-Keep an eye on a personal Linux VPS from a BB sidebar panel. Resource cards show CPU, memory, root filesystem space and inode usage, with percentages and absolute capacities. See uptime, load averages and compact history charts for the last 1, 6 or 24 hours.
+A VPS Watch dashboard for the machine that runs your BB server: ring gauges for CPU, memory and root disk, live network and disk IO rates, interactive history charts from one hour to seven days, and the top processes by CPU or memory. A compact widget in the sidebar footer shows CPU, RAM and disk at a glance, and the navigation item gets a badge only when something needs attention.
 
 ## How it works
 
-Choose direct SSH sampling or read-only import from an existing VPS history collector. The plugin makes one short SSH request per interval, starting at five minutes. It reads Linux system counters and root filesystem statistics. Direct mode installs nothing remotely and does not scan directories, logs or processes. History mode imports prepared summary records without running the collector or Docker again. Up to 288 successful measurements stay in BB storage.
+By default the plugin reads Linux counters (`/proc`, `df /`) on the BB server once a minute. No SSH, agent or network access. You can instead point it at another Linux VPS over SSH, or import history from the optional collector in `collector/`. Samples stay in the plugin's own SQLite database for eight days.
 
-CPU usage is averaged between measurements; the first measurement has no CPU value. The vCPU figure is an equivalent load across logical CPUs. Memory and disk capacities use binary units. Older measurements without capacities remain visible with unknown absolute values.
+## Requirements
 
-## Setup and requirements
-
-Open BB Settings, select VPS Watch Lite, enter an existing SSH alias and enable collection. The SSH client and configuration belong to the computer running the BB server. Key authentication and an already trusted host key are required. The target must run Linux with MemAvailable in /proc/meminfo and provide awk, cat and df.
-
-## Operating limits
-
-Direct collection stops when BB is not running. An optional systemd collector continues independently and writes at most eight daily files of 4 MiB each (32 MiB total) on the VPS. It runs every five minutes and includes Docker statistics and a process-memory snapshot; Python 3, Docker and root installation are required for that optional collector. Connection failures leave the previous successful measurement visible with its timestamp. Gaps in charts are not joined. Manual checks respect the configured interval. This version provides dashboard warnings, with no push alerts, remote cleanup or service restarts. No external API, AI service or paid account is required.
+A Linux BB server (or Linux SSH target) with `/proc/meminfo` MemAvailable, `awk`, `cat` and `df`. Collection runs while BB runs. There are no push alerts, restarts or cleanup actions.

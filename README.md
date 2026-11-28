@@ -1,19 +1,33 @@
-# VPS Watch Lite
+# VPS Watch
 
-Linux VPS monitoring over the local SSH client. No packages or files installed remotely. One short SSH connection every 5 minutes by default (5–60 configurable). Reads /proc/stat, /proc/meminfo, /proc/uptime, /proc/loadavg and df for root disk and inodes. CPU is averaged between successful samples; the first sample is unknown. No directory walks, logs, process scans, Docker access, AI or remote mutations.
+Resource monitor for the machine that runs the BB server — and, optionally, for any other Linux VPS over SSH.
 
-Open Settings → VPS Watch Lite. Enter a preconfigured SSH alias, choose interval, enable and save. Open VPS Watch in the sidebar to see the dashboard. First verify the alias with ordinary SSH. Batch authentication and strict host key verification are required; the plugin never accepts new host keys. Keys stay in SSH configuration, not plugin storage. Remote Linux requires MemAvailable in /proc/meminfo. The SSH client runs on the BB server machine.
+## Sources
 
-Stores up to 288 successful samples locally (24h at 5 minutes). Manual refresh is rate limited too. A failed connection takes at most 15 seconds and is retried at the normal interval. No collection while BB is stopped; no push notifications in this lite version. Old values remain timestamped after errors or pauses.
+| Source | What it does |
+| --- | --- |
+| **Этот сервер BB** (`local`, default) | Runs a read-only shell script on the BB server every minute: `/proc/stat`, `/proc/meminfo`, `/proc/net/*`, `/proc/diskstats`, `/proc/*/stat`, `df /`. No SSH, no agent. |
+| **SSH** (`ssh`) | The same script over one short SSH call per interval (5–60 min). Needs an alias with key auth and a trusted host key on the BB server. |
+| **History** (`history`) | Imports records written by the optional `collector/vps-metrics.py` on a VPS (see `collector/`). |
 
-CLI: `bb vps-watch status` reads cached status only.
+## What you see
 
-Dashboard follows Burn’s compact KPI layout. Absolute RAM and root disk capacities use GiB/MiB (binary units); inode counts are exact. CPU vCPU is usage percent multiplied by logical CPU count, not a count of processes. Old samples keep their percentages and show unknown absolutes until the next measurement. Disk percent follows df semantics (including reserved blocks), so used / total may differ from the displayed df percentage.
+- **Dashboard** (sidebar → VPS Watch): ring gauges for CPU / RAM / root disk, network and disk IO rates, interactive charts for 1 h – 7 d (CPU average + peak + iowait, RAM + swap, network, load vs. cores, disk IO, disk fill), and the top-10 processes by CPU or memory.
+- **Sidebar footer widget** (Activity icon): CPU / RAM / disk bars and a 1-hour CPU sparkline.
+- **Navigation badge**: appears only when something needs attention (RAM ≥ 85 %, disk ≥ 80 %, CPU ≥ 90 %, stale data, collection errors).
 
-## Optional existing-history source
+CPU is the share of all ticks between two samples (iowait counts as idle; shown separately, as is steal). Per-process CPU is shown like `top`: percent of one core. Memory "used" excludes reclaimable cache (`MemTotal − MemAvailable`). Network rates use the default-route interface. Binary units (GiB, MiB).
 
-Settings → VPS Watch Lite → Source → History reads `/var/log/vps-history` without invoking Docker or taking another sample. The optional collector and systemd unit examples live in `collector/`. Installation on a VPS is explicit and requires root; the plugin never installs or upgrades it automatically. Keep the reader and collector schema compatible. The reader imports at most 288 complete records from the last two daily files. Older records missing capacities are retained on the VPS and skipped on import.
+## Storage
 
-The collector uses Python 3, Docker, ps and Linux /proc. It writes once every five minutes, retains at most 8 daily files and caps each file at 4 MiB (32 MiB total). A full daily file is reduced to its latest ~2 MiB before appending. Records over 64 KiB are rejected. BB shows the measured history size and limit; no recursive disk scans are used. Storage budgets exclude the existing system journal. Backup policy and application logs are managed independently.
+Samples live in the plugin's SQLite database (`samples` table), one row per measurement, kept for 8 days (~11.5k rows at 1-minute sampling). Charts are bucket-averaged to at most 240 points. Upgrading from 0.1 switches the source to `local` and drops the old kv samples, because they belonged to another host.
 
-Tests: `node --experimental-strip-types --test core.test.mjs server.test.mjs` and `python3 -m unittest discover -s collector -p 'test_*.py'`.
+## CLI
+
+- `bb vps-watch status` — human-readable current metrics and top processes, from cache.
+- `bb vps-watch status --json` — the same as JSON.
+- `bb vps-watch history [--hours 1|6|24|72|168]` — bucketed chart data as JSON.
+
+## Tests
+
+`node --experimental-strip-types --test core.test.mjs server.test.mjs` (after `bb plugin build .`) and `python3 -m unittest discover -s collector -p 'test_*.py'`.
