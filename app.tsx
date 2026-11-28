@@ -11,42 +11,49 @@ type Summary = { config: Config; label: string; latest: Sample | null; error: st
 type Point = Record<'cpu' | 'cpuMax' | 'user' | 'system' | 'iowait' | 'steal' | 'memory' | 'swap' | 'disk' | 'load' | 'rx' | 'tx' | 'read' | 'write' | 'psiCpu' | 'psiMemory' | 'psiIo' | 'tcp' | 'bbRss' | 'bbCpu' | 'apps' | 'cache', number | null> & { at: number };
 type Status = Summary & { hours: number; bucketMs: number; intervalMs: number; stored: number; oldest: number | null; series: Point[]; procs: Proc[]; groups: ProcGroup[]; procsAt: number | null; history: { bytes: number; files: number; limitBytes: number } | null };
 
-// ── palette & formatting ────────────────────────────────────────────────────
+// ── palette, thresholds & formatting ────────────────────────────────────────
 const C = { cpu: '#0a84ff', mem: '#2fd4c0', disk: '#64c8ff', net: '#bf5af2', net2: '#ff4f8b', bb: '#ff9f0a', sys: '#8e8ef5', warn: '#ff9f0a', bad: '#ff453a', good: '#32d74b' };
-const pct = (v: number | null | undefined, d = 0) => v == null ? '—' : v.toFixed(d) + '%';
-const bytes = (v: number | null | undefined, d = 1) => {
+const LIMITS = { cpu: [75, 92], memory: [80, 92], disk: [80, 92], swap: [30, 70], loadPerCore: [0.8, 1.2], psiCpu: [10, 30], psiMemory: [1, 10], psiIo: [5, 20] } as const;
+type Tone = 'good' | 'warn' | 'bad';
+const tone = (v: number | null | undefined, [warn, bad]: readonly [number, number]): Tone => v == null ? 'good' : v >= bad ? 'bad' : v >= warn ? 'warn' : 'good';
+const toneColor = (v: number | null | undefined, limits: readonly [number, number], base: string) => ({ good: base, warn: C.warn, bad: C.bad })[tone(v, limits)];
+const TONE_LABEL: Record<Tone, string> = { good: 'Normal', warn: 'Elevated', bad: 'High' };
+
+const pct = (v: number | null | undefined) => v == null ? '—' : (v < 10 && v > 0 ? v.toFixed(1) : v.toFixed(0)) + '%';
+const bytes = (v: number | null | undefined) => {
   if (v == null) return '—';
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   let i = 0, x = v;
   while (x >= 1024 && i < units.length - 1) { x /= 1024; i++; }
-  return (i === 0 ? x.toFixed(0) : x.toFixed(x >= 100 ? 0 : d)).replace('.', ',') + ' ' + units[i];
+  return (i === 0 || x >= 100 ? x.toFixed(0) : x.toFixed(1)) + ' ' + units[i];
 };
 const rate = (v: number | null | undefined) => v == null ? '—' : bytes(v) + '/s';
-const num = (v: number | null | undefined) => v == null ? '—' : Math.round(v).toLocaleString('ru-RU');
+const count = (v: number | null | undefined) => v == null ? '—' : Math.round(v).toLocaleString('en-US');
 const ago = (at: number | null | undefined, now: number) => {
   if (!at) return '—';
   const s = Math.max(0, Math.round((now - at) / 1000));
-  return s < 60 ? `${s} с назад` : s < 3600 ? `${Math.floor(s / 60)} мин назад` : `${Math.floor(s / 3600)} ч назад`;
+  return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago`;
 };
-const uptime = (s: number) => {
-  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
-  return d ? `${d} д ${h} ч` : h ? `${h} ч ${m} мин` : `${m} мин`;
+const duration = (ms: number) => {
+  const m = Math.round(ms / 60000);
+  return m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h ${m % 60 ? (m % 60) + 'm' : ''}`.trim() : `${Math.floor(m / 1440)}d ${Math.floor(m % 1440 / 60)}h`;
 };
-const time = (at: number, withDay: boolean) => new Date(at).toLocaleString('ru-RU', withDay ? { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
-const cores = (s: Sample | null | undefined) => s?.cores ?? 1;
-
-type Level = { label: string; tone: 'good' | 'warn' | 'bad' };
-const LEVEL = (tone: Level['tone'], label: string): Level => ({ tone, label });
-/** PSI "some avg10": share of time at least one task stalled on the resource. */
-function pressure(value: number | null | undefined, warn: number, bad: number): Level {
-  if (value == null) return LEVEL('good', 'нет данных');
-  return value >= bad ? LEVEL('bad', 'Высокое') : value >= warn ? LEVEL('warn', 'Повышенное') : LEVEL('good', 'Норма');
+const uptime = (s: number) => duration(s * 1000);
+const clock = (at: number, withDay: boolean) => new Date(at).toLocaleString('en-US', withDay ? { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false } : { hour: '2-digit', minute: '2-digit', hour12: false });
+const coresOf = (s: Sample | null | undefined) => s?.cores ?? 1;
+const load1 = (s: Sample) => Number(s.load.split(' ')[0]);
+function memoryPressure(s: Sample): Tone {
+  return s.psi?.memory != null ? tone(s.psi.memory, LIMITS.psiMemory) : tone(s.memory, LIMITS.memory);
 }
-function memoryLevel(s: Sample): Level {
-  if (s.psi?.memory != null) return pressure(s.psi.memory, 1, 10);
-  return s.memory >= 92 ? LEVEL('bad', 'Высокое') : s.memory >= 80 ? LEVEL('warn', 'Повышенное') : LEVEL('good', 'Норма');
+function worstPressure(s: Sample): { tone: Tone; value: number | null; label: string } {
+  const all = [
+    { tone: tone(s.psi?.cpu, LIMITS.psiCpu), value: s.psi?.cpu ?? null, label: 'CPU' },
+    { tone: tone(s.psi?.memory, LIMITS.psiMemory), value: s.psi?.memory ?? null, label: 'Memory' },
+    { tone: tone(s.psi?.io, LIMITS.psiIo), value: s.psi?.io ?? null, label: 'IO' },
+  ];
+  const rank = { good: 0, warn: 1, bad: 2 };
+  return all.sort((a, b) => rank[b.tone] - rank[a.tone] || (b.value ?? 0) - (a.value ?? 0))[0];
 }
-const toneColor = (v: number | null | undefined, warn: number, bad: number, base: string) => v == null ? base : v >= bad ? C.bad : v >= warn ? C.warn : base;
 
 // ── hooks ───────────────────────────────────────────────────────────────────
 function usePolling<T>(read: () => Promise<T>, everyMs: number, deps: unknown[]) {
@@ -79,47 +86,60 @@ function useWidth<E extends HTMLElement>() {
 }
 
 // ── primitives ──────────────────────────────────────────────────────────────
-function Section({ title, action, children, className = '' }: { title: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {
-  return <section className={'vw-section ' + className}>
-    <header className="vw-section-title"><h2>{title}</h2>{action}</header>
+function Card({ title, aside, children, className = '' }: { title: ReactNode; aside?: ReactNode; children: ReactNode; className?: string }) {
+  return <section className={'vw-card ' + className}>
+    <header className="vw-card-head"><h2>{title}</h2>{aside && <div className="vw-card-aside">{aside}</div>}</header>
     {children}
   </section>;
 }
 function Bar({ value, color }: { value: number | null | undefined; color: string }) {
   return <div className="vw-bar"><i style={{ width: Math.max(value ? 1.5 : 0, Math.min(100, value ?? 0)) + '%', background: color }} /></div>;
 }
-function Pill({ level }: { level: Level }) {
-  return <span className={'vw-pill vw-pill-' + level.tone}><i />{level.label}</span>;
+function Pill({ t, text }: { t: Tone; text?: string }) {
+  return <span className={'vw-pill vw-pill-' + t}><i />{text ?? TONE_LABEL[t]}</span>;
 }
-function Tile({ icon, label, value, sub, color }: { icon: string; label: string; value: ReactNode; sub?: ReactNode; color?: string }) {
-  return <div className="vw-tile">
-    <div className="vw-tile-label"><Icon name={icon} aria-hidden="true" className="vw-icon" />{label}</div>
-    <div className="vw-tile-value" style={color ? { color } : undefined}>{value}</div>
-    {sub && <div className="vw-tile-sub">{sub}</div>}
+function Chevron({ open }: { open?: boolean }) {
+  return <Icon name="vw-chevron" aria-hidden="true" className={'vw-icon vw-chev' + (open ? ' vw-chev-open' : '')} />;
+}
+/** A Vorssaint-style row: "› Label ━━━━──── value". Clicking reveals the detail. */
+function Row({ label, value, bar, color, detail, children }: { label: string; value: ReactNode; bar?: number | null; color?: string; detail?: ReactNode; children?: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <div className="vw-row">
+    <button type="button" className={'vw-row-head' + (bar === undefined ? ' vw-row-nobar' : '')} onClick={() => detail && setOpen(o => !o)} aria-expanded={detail ? open : undefined} disabled={!detail}>
+      <span className="vw-row-chev">{detail ? <Chevron open={open} /> : null}</span>
+      <span className="vw-row-label">{label}</span>
+      {bar !== undefined && <Bar value={bar} color={color ?? C.cpu} />}
+      <span className="vw-row-value">{value}</span>
+    </button>
+    {children}
+    {open && detail && <div className="vw-row-detail">{detail}</div>}
   </div>;
 }
-function KV({ label, value, indent = true }: { label: ReactNode; value: ReactNode; indent?: boolean }) {
-  return <div className={'vw-kv' + (indent ? ' vw-kv-indent' : '')}><span>{label}</span><b>{value}</b></div>;
+function Disclosure({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <div className="vw-disclosure">
+    <button type="button" className="vw-disclosure-head" aria-expanded={open} onClick={() => setOpen(o => !o)}><Chevron open={open} />{label}</button>
+    {open && <div className="vw-disclosure-body">{children}</div>}
+  </div>;
 }
-function LinkRow({ icon, children, value, onClick, open }: { icon: string; children: ReactNode; value?: ReactNode; onClick?: () => void; open?: boolean }) {
-  const inner = <><Icon name={icon} aria-hidden="true" className="vw-icon" /><span className="vw-linkrow-text">{children}</span>{value != null && <span className="vw-linkrow-value">{value}</span>}{onClick && <Icon name="vw-chevron" aria-hidden="true" className={'vw-icon vw-chev' + (open ? ' vw-chev-open' : '')} />}</>;
-  return onClick ? <button type="button" className="vw-linkrow" onClick={onClick} aria-expanded={open}>{inner}</button> : <div className="vw-linkrow">{inner}</div>;
+function KV({ label, value, dot }: { label: ReactNode; value: ReactNode; dot?: string }) {
+  return <div className="vw-kv"><span>{dot && <i className="vw-swatch" style={{ background: dot }} />}{label}</span><b>{value}</b></div>;
 }
 
-type Line = { key: keyof Point | 'spark'; color: string; label: string; fill?: boolean; dashed?: boolean; pick?: (p: Point) => number | null };
+type Line = { key: keyof Point; color: string; label: string; fill?: boolean; dashed?: boolean };
+type Span = { from: number; to: number; gap: number };
 function niceMax(v: number) {
   if (v <= 0) return 1;
   const p = 10 ** Math.floor(Math.log10(v)), m = v / p;
   return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
 }
-/** Reference-style trend: dashed ceiling with a value chip, soft fill, hover readout. */
-function Trend({ points, lines, from, to, gap, max, format, height = 54 }: {
-  points: Point[]; lines: Line[]; from: number; to: number; gap: number; max?: number; format: (v: number) => string; height?: number;
-}) {
+/** Trend with a dashed ceiling and a value chip, soft fill and a hover readout. */
+function Trend({ points, lines, span, max, format, height = 44 }: { points: Point[]; lines: Line[]; span: Span; max?: number; format: (v: number) => string; height?: number }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
-  const top = 9, bottom = 3, plotH = height - top - bottom;
-  const val = (p: Point, l: Line) => l.pick ? l.pick(p) : (p[l.key as keyof Point] as number | null);
+  const { from, to, gap } = span;
+  const top = 8, bottom = 2, plotH = height - top - bottom;
+  const val = (p: Point, l: Line) => p[l.key] as number | null;
   const dataMax = Math.max(0, ...points.flatMap(p => lines.map(l => val(p, l) ?? 0)));
   const yMax = max ?? niceMax(dataMax * 1.15);
   const x = (at: number) => (at - from) / Math.max(1, to - from) * width;
@@ -129,6 +149,7 @@ function Trend({ points, lines, from, to, gap, max, format, height = 54 }: {
     let cur: [number, number][] = [], prev: Point | undefined;
     for (const p of points) {
       const v = val(p, l);
+      if (p.at < from) { prev = p; continue; }
       if (v == null || (prev && p.at - prev.at > gap)) { if (cur.length) out.push(cur); cur = []; }
       if (v != null) cur.push([x(p.at), y(v)]);
       prev = p;
@@ -149,7 +170,7 @@ function Trend({ points, lines, from, to, gap, max, format, height = 54 }: {
     onPointerLeave={() => setHover(null)}>
     {width > 0 && <svg width={width} height={height} aria-hidden="true">
       <defs>{lines.filter(l => l.fill).map(l => <linearGradient key={l.key} id={id + l.key} x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stopColor={l.color} stopOpacity=".38" /><stop offset="100%" stopColor={l.color} stopOpacity=".02" />
+        <stop offset="0%" stopColor={l.color} stopOpacity=".36" /><stop offset="100%" stopColor={l.color} stopOpacity=".02" />
       </linearGradient>)}</defs>
       <line className="vw-ceiling" x1="0" x2={width} y1={top} y2={top} />
       <line className="vw-floor" x1="0" x2={width} y1={top + plotH + .5} y2={top + plotH + .5} />
@@ -162,101 +183,100 @@ function Trend({ points, lines, from, to, gap, max, format, height = 54 }: {
         </g>;
       }))}
       {hovered && <line className="vw-cross" x1={x(hovered.at)} x2={x(hovered.at)} y1={top} y2={top + plotH} />}
-      {hovered && lines.map(l => { const v = val(hovered, l); return v == null ? null : <circle key={l.key} cx={x(hovered.at)} cy={y(v)} r="3" fill="var(--vw-panel)" stroke={l.color} strokeWidth="1.8" />; })}
+      {hovered && lines.map(l => { const v = val(hovered, l); return v == null ? null : <circle key={l.key} cx={x(hovered.at)} cy={y(v)} r="3" fill="var(--vw-card)" stroke={l.color} strokeWidth="1.8" />; })}
     </svg>}
     <span className="vw-chip">{format(yMax)}</span>
     {hovered && <div className="vw-tip" style={{ left: Math.min(Math.max(x(hovered.at), 64), width - 64) }}>
-      <div className="vw-tip-time">{time(hovered.at, to - from > 86400000)}</div>
+      <div className="vw-tip-time">{clock(hovered.at, to - from > 86400000)}</div>
       {lines.map(l => { const v = val(hovered, l); return <div key={l.key}><i style={{ background: l.color }} />{l.label}<b>{v == null ? '—' : format(v)}</b></div>; })}
     </div>}
-    {!points.length && <div className="vw-trend-empty">нет данных за период</div>}
-  </div>;
-}
-
-/** "> CPU  ━━━━━━──────  27%" with a trend under it and an expandable detail area. */
-function UsageRow({ label, value, color, children, trend, detail }: { label: string; value: number | null | undefined; color: string; children?: ReactNode; trend?: ReactNode; detail?: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return <div className="vw-usage">
-    <button type="button" className="vw-usage-head" onClick={() => detail && setOpen(o => !o)} aria-expanded={detail ? open : undefined} disabled={!detail}>
-      <Icon name="vw-chevron" aria-hidden="true" className={'vw-icon vw-chev' + (open ? ' vw-chev-open' : '') + (detail ? '' : ' vw-chev-off')} />
-      <span className="vw-usage-label">{label}</span>
-      <Bar value={value} color={color} />
-      <span className="vw-usage-value">{children ?? pct(value)}</span>
-    </button>
-    {open && detail && <div className="vw-usage-detail">{detail}</div>}
-    {trend}
+    {!points.length && <div className="vw-trend-empty">No data in this range</div>}
   </div>;
 }
 
 function Cores({ usage }: { usage: (number | null)[] }) {
-  return <div className="vw-cores">{usage.map((u, i) => <div key={i} className="vw-core" title={`Ядро ${i}: ${pct(u)}`}>
-    <div className="vw-core-col"><i style={{ height: Math.max(u ? 3 : 0, u ?? 0) + '%', background: toneColor(u, 80, 95, C.cpu) }} /></div>
+  return <div className="vw-cores" aria-label="Per-core load">{usage.map((u, i) => <div key={i} className="vw-core" title={`Core ${i}: ${pct(u)}`}>
+    <div className="vw-core-col"><i style={{ height: Math.max(u ? 4 : 0, u ?? 0) + '%', background: toneColor(u, LIMITS.cpu, C.cpu) }} /></div>
     <span>{i}</span>
   </div>)}</div>;
 }
+function Vital({ label, value, sub, color, icon }: { label: string; value: ReactNode; sub?: ReactNode; color?: string; icon: string }) {
+  return <div className="vw-vital">
+    <div className="vw-vital-label"><Icon name={icon} aria-hidden="true" className="vw-icon" />{label}</div>
+    <div className="vw-vital-value" style={color ? { color } : undefined}>{value}</div>
+    {sub && <div className="vw-vital-sub">{sub}</div>}
+  </div>;
+}
 
 // ── dashboard ───────────────────────────────────────────────────────────────
-const RANGES = [{ h: 1, l: '1 ч' }, { h: 6, l: '6 ч' }, { h: 24, l: '24 ч' }, { h: 72, l: '3 д' }, { h: 168, l: '7 д' }];
+const RANGES = [{ h: 1, l: '1h' }, { h: 6, l: '6h' }, { h: 24, l: '24h' }, { h: 72, l: '3d' }, { h: 168, l: '7d' }];
 const BB_PARTS: Record<BbTree['parts'][number]['part'], { label: string; hint: string }> = {
-  server: { label: 'Сервер', hint: 'веб-сервер и API bb' },
-  daemon: { label: 'Хост-демон', hint: 'потоки, терминалы, вотчеры' },
-  plugins: { label: 'Плагины', hint: 'воркеры плагинов' },
-  agents: { label: 'Агенты и терминалы', hint: 'claude, codex, шеллы, dev-серверы' },
-  launcher: { label: 'Лаунчер', hint: 'процесс bb-app' },
+  server: { label: 'Server', hint: 'Web server and API' },
+  daemon: { label: 'Host daemon', hint: 'Threads, terminals, file watchers' },
+  plugins: { label: 'Plugins', hint: 'Plugin worker processes' },
+  agents: { label: 'Agents & terminals', hint: 'claude, codex, shells, dev servers' },
+  launcher: { label: 'Launcher', hint: 'bb-app process' },
 };
 
 function Page() {
   const rpc = useRpc<typeof rpcContract>();
   const [hours, setHours] = useState(6), [pending, setPending] = useState(false);
-  const [procView, setProcView] = useState<'procs' | 'apps'>('apps'), [sortBy, setSortBy] = useState<'cpu' | 'rss'>('cpu');
+  const [procView, setProcView] = useState<'apps' | 'procs'>('apps'), [sortBy, setSortBy] = useState<'cpu' | 'rss'>('cpu'), [allProcs, setAllProcs] = useState(false);
   const [unitsOpen, setUnitsOpen] = useState(false);
   const { data, error, setError, reload } = usePolling<Status>(() => rpc.call('status', { hours }) as unknown as Promise<Status>, 15000, [rpc, hours]);
   const now = useNow(1000);
-  // A fresh install has minutes of data: start on the 1-hour view until there is more.
-  const picked = useRef(false);
-  useEffect(() => {
-    if (!picked.current && data?.oldest != null && hours === 6 && Date.now() - data.oldest < 3600000) { picked.current = true; setHours(1); }
-  }, [data?.oldest, hours]);
-
   const s = data?.latest;
-  const state = !data ? 'loading' : !data.config.enabled ? 'paused' : data.error ? 'error' : data.stale ? 'stale' : s ? 'live' : 'waiting';
-  const stateLabel = { loading: 'Загрузка', paused: 'На паузе', error: 'Ошибка сбора', stale: 'Данные устарели', live: 'В эфире', waiting: 'Ждём замер' }[state];
-  const to = Math.floor(now / 15000) * 15000, from = to - hours * 3600000;
   const series = data?.series ?? [];
-  const gap = Math.max((data?.bucketMs ?? 60000) * 2.5, 180000);
-  const trend = (lines: Line[], format: (v: number) => string, max?: number, height?: number) =>
-    <Trend points={series} lines={lines} from={from} to={to} gap={gap} max={max} format={format} height={height} />;
-  const k = cores(s);
+
+  // Fit the time axis to the data when history covers under a quarter of the range.
+  const to = Math.floor(now / 15000) * 15000, rangeFrom = to - hours * 3600000;
+  const firstAt = series.find(p => p.at >= rangeFrom)?.at;
+  const fitted = firstAt != null && (to - firstAt) < 0.25 * (to - rangeFrom);
+  const span: Span = { from: fitted ? firstAt! - (data?.bucketMs ?? 60000) : rangeFrom, to, gap: Math.max((data?.bucketMs ?? 60000) * 2.5, 180000) };
+
+  const state = !data ? 'loading' : !data.config.enabled ? 'paused' : data.error ? 'error' : data.stale ? 'stale' : s ? 'live' : 'waiting';
+  const stateLabel = { loading: 'Loading', paused: 'Paused', error: 'Error', stale: 'Stale', live: 'Live', waiting: 'Waiting' }[state];
+  const k = coresOf(s);
   const rows = useMemo(() => {
-    const list: { key: string; name: string; sub: string; cpu: number | null; rss: number }[] = procView === 'apps'
+    const list = procView === 'apps'
       ? (data?.groups ?? []).map(g => ({ key: g.name, name: g.name, sub: g.count > 1 ? `×${g.count}` : '', cpu: g.cpu, rss: g.rss }))
-      : (data?.procs ?? []).map(p => ({ key: String(p.pid), name: p.name, sub: `PID ${p.pid}`, cpu: p.cpu, rss: p.rss }));
+      : (data?.procs ?? []).map(p => ({ key: String(p.pid), name: p.name, sub: String(p.pid), cpu: p.cpu, rss: p.rss }));
     return list.sort((a, b) => sortBy === 'cpu' ? (b.cpu ?? -1) - (a.cpu ?? -1) || b.rss - a.rss : b.rss - a.rss).slice(0, 10);
   }, [data?.groups, data?.procs, procView, sortBy]);
+  const shown = allProcs ? rows : rows.slice(0, 5);
   const maxRss = Math.max(1, ...rows.map(r => r.rss)), maxCpu = Math.max(0.01, ...rows.map(r => r.cpu ?? 0));
   const swapPct = s?.swapTotal ? 100 * (s.swapUsed ?? 0) / s.swapTotal : null;
   const alerts = !s ? [] : [
-    s.disk >= 85 && `Диск заполнен на ${pct(s.disk)}`,
-    s.inode >= 85 && `Inode заняты на ${pct(s.inode)}`,
-    s.memory >= 90 && `Память занята на ${pct(s.memory)}`,
-    swapPct != null && swapPct >= 50 && `Swap занят на ${pct(swapPct)}`,
-    (s.psi?.memory ?? 0) >= 10 && `Давление памяти ${pct(s.psi!.memory, 1)}`,
-    (s.psi?.io ?? 0) >= 20 && `Давление IO ${pct(s.psi!.io, 1)}`,
-    s.steal != null && s.steal >= 10 && `Steal ${pct(s.steal, 1)}: соседи по хосту забирают CPU`,
-    s.failedUnits?.length && `Упали сервисы: ${s.failedUnits.join(', ')}`,
+    s.disk >= 85 && `Disk ${pct(s.disk)} full`,
+    s.inode >= 85 && `Inodes ${pct(s.inode)} used`,
+    s.memory >= 90 && `Memory ${pct(s.memory)} used`,
+    swapPct != null && swapPct >= 50 && `Swap ${pct(swapPct)} used`,
+    (s.psi?.memory ?? 0) >= LIMITS.psiMemory[1] && `Memory pressure ${pct(s.psi!.memory)}`,
+    (s.psi?.io ?? 0) >= LIMITS.psiIo[1] && `IO pressure ${pct(s.psi!.io)}`,
+    s.steal != null && s.steal >= 10 && `CPU steal ${pct(s.steal)}: noisy neighbours on the host`,
+    !!s.oomKills && `${s.oomKills} OOM kill${s.oomKills > 1 ? 's' : ''} since boot`,
+    !!s.failedUnits?.length && `Failed units: ${s.failedUnits.join(', ')}`,
   ].filter(Boolean) as string[];
+
+  const memParts = s ? [
+    { label: 'Apps', v: s.memApps, c: C.mem },
+    { label: 'Shared', v: s.memShared, c: C.sys },
+    { label: 'Cache', v: s.memCache, c: 'var(--vw-cache)' },
+  ] : [];
+  const worst = s ? worstPressure(s) : null;
 
   return <div className="vw vw-page">
     <header className="vw-head">
-      <div className="vw-title">
-        <div className="vw-eyebrow"><Icon name="vw-server" aria-hidden="true" className="vw-icon" />{!data ? 'VPS Watch' : data.config.source === 'local' ? 'Сервер BB' : data.config.source === 'history' ? 'VPS · история сборщика' : 'VPS · SSH'}</div>
-        <h1>{data?.label ?? '…'}</h1>
-        <div className="vw-sub">{[data?.info.os, s && `${s.cores ?? '?'} vCPU`, s && `${bytes(s.memoryTotal, 0)} RAM`, s && `${bytes(s.diskTotal, 0)} диск`].filter(Boolean).join(' · ')}</div>
+      <div className="vw-head-title">
+        <Icon name="vw-server" aria-hidden="true" className="vw-icon vw-head-icon" />
+        <h1>{data?.label ?? 'VPS Watch'}</h1>
+        <span className="vw-head-specs">{[data?.info.os, s && `${s.cores ?? '?'} vCPU`, s && `${bytes(s.memoryTotal)} RAM`, s && `${bytes(s.diskTotal)} disk`].filter(Boolean).join(' · ')}</span>
       </div>
       <div className="vw-head-actions">
         <span className={'vw-status is-' + state}><i />{stateLabel}{s && <small>{ago(s.at, now)}</small>}</span>
-        <div className="vw-segment" role="group" aria-label="Период графиков">{RANGES.map(r => <button key={r.h} aria-pressed={hours === r.h} onClick={() => { picked.current = true; setHours(r.h); }}>{r.l}</button>)}</div>
-        <button className="vw-iconbtn" title="Сделать замер сейчас" aria-label="Обновить" disabled={pending || !data?.config.enabled} onClick={async () => {
+        {fitted && <span className="vw-muted" title="History is shorter than the selected range">last {duration(to - firstAt!)}</span>}
+        <div className="vw-segment" role="group" aria-label="Chart range">{RANGES.map(r => <button key={r.h} aria-pressed={hours === r.h} onClick={() => setHours(r.h)}>{r.l}</button>)}</div>
+        <button className="vw-iconbtn" title="Sample now" aria-label="Refresh" disabled={pending || !data?.config.enabled} onClick={async () => {
           setPending(true);
           try { await rpc.call('refresh', null); await reload(); } catch (e) { setError(String(e)); } finally { setPending(false); }
         }}><Icon name="vw-refresh" aria-hidden="true" className={'vw-icon' + (pending ? ' vw-spin' : '')} /></button>
@@ -266,122 +286,123 @@ function Page() {
     {(error || data?.error) && <div role="alert" className="vw-alert vw-alert-bad">{error || data?.error}</div>}
     {alerts.length > 0 && <div role="status" className="vw-alert">{alerts.join(' · ')}</div>}
 
-    {!s ? <div className="vw-empty">{!data ? 'Загрузка метрик…' : !data.config.enabled ? 'Мониторинг на паузе. Включите его в Settings → VPS Watch.' : data.config.source !== 'local' && !data.config.host ? 'Укажите SSH alias в Settings → VPS Watch.' : 'Первый замер появится через несколько секунд…'}</div> : <>
-      <Section title="Давление" action={<span className="vw-hint" title="Pressure Stall Information: доля времени, когда задачи ждали ресурс (avg10)">PSI · 10 с</span>}>
-        <div className="vw-tiles">
-          <Tile icon="vw-cpu" label="CPU" value={pct(s.psi?.cpu, 1)} color={toneColor(s.psi?.cpu, 10, 30, '')} sub={<Pill level={pressure(s.psi?.cpu, 10, 30)} />} />
-          <Tile icon="vw-memory" label="Память" value={pct(s.psi?.memory, 1)} color={toneColor(s.psi?.memory, 1, 10, '')} sub={<Pill level={pressure(s.psi?.memory, 1, 10)} />} />
-          <Tile icon="vw-disk" label="Диск IO" value={pct(s.psi?.io, 1)} color={toneColor(s.psi?.io, 5, 20, '')} sub={<Pill level={pressure(s.psi?.io, 5, 20)} />} />
-          <Tile icon="vw-gauge" label="Load / ядро" value={(Number(s.load.split(' ')[0]) / k).toFixed(2)} color={toneColor(Number(s.load.split(' ')[0]) / k * 100, 80, 120, '')} sub={<span className="vw-muted">{s.load}</span>} />
-        </div>
-        {trend([{ key: 'psiCpu', label: 'CPU', color: C.cpu }, { key: 'psiMemory', label: 'Память', color: C.mem }, { key: 'psiIo', label: 'IO', color: C.disk }], v => pct(v, v < 10 ? 1 : 0), undefined, 46)}
-      </Section>
-
-      <div className="vw-grid">
-        <div className="vw-col">
-          <Section title="Использование">
-            <UsageRow label="CPU" value={s.cpu} color={toneColor(s.cpu, 75, 92, C.cpu)}
-              trend={trend([{ key: 'cpu', label: 'среднее', color: C.cpu, fill: true }, { key: 'cpuMax', label: 'пик', color: C.cpu, dashed: true }], v => pct(v), 100)}
-              detail={<>
-                <KV label="Пользовательский" value={pct(s.user, 1)} />
-                <KV label="Системный" value={pct(s.system, 1)} />
-                <KV label="Ожидание IO" value={pct(s.iowait, 1)} />
-                <KV label="Steal (гипервизор)" value={pct(s.steal, 1)} />
-                <KV label="Занято ядер" value={s.cpu == null ? '—' : `${(s.cpu * k / 100).toFixed(2)} из ${k}`} />
-                {s.coreUsage && s.coreUsage.length > 1 && <Cores usage={s.coreUsage} />}
-              </>} />
-            <UsageRow label="Диск" value={s.disk} color={toneColor(s.disk, 80, 92, C.disk)}
-              trend={trend([{ key: 'disk', label: 'занято', color: C.disk, fill: true }], v => pct(v), 100, 36)}
-              detail={<>
-                <KV label="Занято" value={`${bytes(s.diskUsed)} из ${bytes(s.diskTotal)}`} />
-                <KV label="Свободно" value={bytes(s.diskAvailable)} />
-                <KV label="Inode" value={`${pct(s.inode)} · ${num(s.inodeUsed)}`} />
-              </>} />
-            {s.swapTotal ? <UsageRow label="Swap" value={swapPct} color={toneColor(swapPct, 30, 70, C.sys)}
-              trend={trend([{ key: 'swap', label: 'swap', color: C.sys, fill: true }], v => pct(v), 100, 36)} /> : null}
-          </Section>
-
-          <Section title="Память">
-            <div className="vw-mem-head">
-              <span className="vw-mem-label">Давление</span><Pill level={memoryLevel(s)} />
-              <b className="vw-mem-total">{bytes(s.memoryUsed)} / {bytes(s.memoryTotal)}</b>
-            </div>
-            <div className="vw-mem-bar">
-              {[{ v: s.memApps, c: C.mem, l: 'Приложения' }, { v: s.memShared, c: C.sys, l: 'Shared' }, { v: s.memCache, c: 'var(--vw-cache)', l: 'Кеш' }].map(p => p.v && s.memoryTotal
-                ? <i key={p.l} title={`${p.l}: ${bytes(p.v)}`} style={{ width: 100 * p.v / s.memoryTotal + '%', background: p.c }} /> : null)}
-            </div>
-            <KV label={<><i className="vw-dot" style={{ background: C.mem }} />Приложения</>} value={bytes(s.memApps)} />
-            <KV label={<><i className="vw-dot" style={{ background: C.sys }} />Shared / tmpfs</>} value={bytes(s.memShared)} />
-            <KV label={<><i className="vw-dot vw-dot-cache" />Кеш файлов</>} value={bytes(s.memCache)} />
-            <KV label="Swap" value={s.swapTotal ? `${bytes(s.swapUsed)} из ${bytes(s.swapTotal)}` : 'отключён'} />
-            {(s.swapInRate || s.swapOutRate) ? <KV label="Swap in / out" value={`${rate(s.swapInRate)} / ${rate(s.swapOutRate)}`} /> : null}
-            {trend([{ key: 'memory', label: 'занято', color: C.mem, fill: true }], v => pct(v), 100, 64)}
-          </Section>
-          <Section title="Система">
-            <LinkRow icon="vw-clock">Работает {uptime(s.uptime)}</LinkRow>
-            {data.info.cpuModel && <LinkRow icon="vw-cpu" value={`${k} vCPU`}>{data.info.cpuModel}</LinkRow>}
-            {(data.info.os || data.info.kernel) && <LinkRow icon="vw-server" value={data.info.kernel}>{data.info.os ?? 'Linux'}</LinkRow>}
-            <LinkRow icon="vw-list" value={num(s.processes)}>Процессы</LinkRow>
-            <LinkRow icon="vw-shield" value={<span style={s.oomKills ? { color: C.bad } : undefined}>{num(s.oomKills)}</span>}>OOM-kills с загрузки</LinkRow>
-            {s.failedUnits && <LinkRow icon={s.failedUnits.length ? 'vw-alert' : 'vw-check'} value={<span style={{ color: s.failedUnits.length ? C.bad : C.good }}>{s.failedUnits.length ? s.failedUnits.length : 'все работают'}</span>}
-              onClick={s.failedUnits.length ? () => setUnitsOpen(o => !o) : undefined} open={unitsOpen}>Сервисы systemd</LinkRow>}
-            {unitsOpen && s.failedUnits && <div className="vw-units">{s.failedUnits.map(u => <code key={u}>{u}</code>)}</div>}
-          </Section>
-        </div>
-
-        <div className="vw-col">
-          <Section title="Сеть и диск" action={s.iface && <span className="vw-hint">{s.iface}</span>}>
-            <div className="vw-tiles vw-tiles-2">
-              <Tile icon="vw-down" label="Входящий" value={rate(s.rxRate)} color={C.net} />
-              <Tile icon="vw-up" label="Исходящий" value={rate(s.txRate)} color={C.net2} />
-            </div>
-            {trend([{ key: 'rx', label: 'входящий', color: C.net, fill: true }, { key: 'tx', label: 'исходящий', color: C.net2 }], rate, undefined, 58)}
-            <div className="vw-kv-block">
-              <KV indent={false} label="Диск: чтение / запись" value={`${rate(s.readRate)} / ${rate(s.writeRate)}`} />
-            </div>
-            {trend([{ key: 'read', label: 'чтение', color: C.disk, fill: true }, { key: 'write', label: 'запись', color: C.mem }], rate, undefined, 44)}
-            <div className="vw-kv-block">
-              <KV indent={false} label="TCP-соединения" value={<>{num(s.tcp)}<small> · time-wait {num(s.tcpTimeWait)}</small></>} />
-              <KV indent={false} label="Открытые файлы" value={num(s.openFiles)} />
-            </div>
-          </Section>
-
-          {data.bb && <Section title="Сам BB" action={<span className="vw-hint">{bytes(data.bb.rss)} · {data.bb.count} процессов</span>}>
-            {data.bb.parts.filter(p => p.rss >= 1024 * 1024).map(p => <div key={p.part} className="vw-bbrow">
-              <div className="vw-bbrow-text"><b>{BB_PARTS[p.part].label}</b><small>{p.count > 1 ? `${p.count} процессов · ` : ''}{BB_PARTS[p.part].hint}</small></div>
-              <Bar value={100 * p.rss / data.bb!.rss} color={C.bb} />
-              <div className="vw-bbrow-num"><b>{bytes(p.rss)}</b><small>{p.cpu == null ? '—' : pct(p.cpu * k, p.cpu * k < 10 ? 1 : 0)} CPU</small></div>
-            </div>)}
-            <div className="vw-kv-block"><KV indent={false} label="Память BB во времени" value={<>{bytes(data.bb.rss)}<small> · {pct(100 * data.bb.rss / (s.memoryTotal ?? 1), 1)} RAM</small></>} /></div>
-            {trend([{ key: 'bbRss', label: 'память BB', color: C.bb, fill: true }], v => bytes(v, 0), undefined, 48)}
-          </Section>}
-        </div>
+    {!s ? <div className="vw-empty">{!data ? 'Loading metrics…' : !data.config.enabled ? 'Monitoring is paused. Turn it on in Settings → VPS Watch.' : data.config.source !== 'local' && !data.config.host ? 'Set an SSH alias in Settings → VPS Watch.' : 'The first sample arrives in a few seconds…'}</div> : <>
+      <div className="vw-vitals">
+        <Vital icon="vw-cpu" label="CPU" value={pct(s.cpu)} color={toneColor(s.cpu, LIMITS.cpu, '')} sub={`Load ${(load1(s) / k).toFixed(2)}/core`} />
+        <Vital icon="vw-memory" label="Memory" value={pct(s.memory)} color={toneColor(s.memory, LIMITS.memory, '')} sub={`${bytes(s.memoryUsed)} / ${bytes(s.memoryTotal)}`} />
+        <Vital icon="vw-disk" label="Disk" value={pct(s.disk)} color={toneColor(s.disk, LIMITS.disk, '')} sub={`${bytes(s.diskAvailable)} free`} />
+        <Vital icon="vw-gauge" label="Pressure" value={<Pill t={worst!.tone} />} sub={worst!.value == null ? 'PSI unavailable' : `${worst!.label} PSI ${pct(worst!.value)}`} />
       </div>
 
-      {rows.length > 0 && <Section title="Процессы" className="vw-procs" action={<div className="vw-proc-controls">
-        <div className="vw-segment" role="group" aria-label="Группировка"><button aria-pressed={procView === 'apps'} onClick={() => setProcView('apps')}>Приложения</button><button aria-pressed={procView === 'procs'} onClick={() => setProcView('procs')}>Процессы</button></div>
-        <div className="vw-segment" role="group" aria-label="Сортировка"><button aria-pressed={sortBy === 'cpu'} onClick={() => setSortBy('cpu')}>CPU</button><button aria-pressed={sortBy === 'rss'} onClick={() => setSortBy('rss')}>Память</button></div>
-      </div>}>
-        <div className="vw-proc-list">
-          {rows.map(r => <div className="vw-proc" key={r.key}>
-            <div className="vw-proc-name"><span title={r.name}>{r.name}</span>{r.sub && <small>{r.sub}</small>}</div>
-            <div className="vw-proc-metric"><Bar value={r.cpu == null ? 0 : 100 * r.cpu / maxCpu} color={C.cpu} /><b>{r.cpu == null ? '—' : pct(r.cpu * k, r.cpu * k >= 10 ? 0 : 1)}</b></div>
-            <div className="vw-proc-metric"><Bar value={100 * r.rss / maxRss} color={C.mem} /><b>{bytes(r.rss)}</b></div>
+      <div className="vw-grid">
+        <Card title="Hardware usage">
+          <Row label="CPU" bar={s.cpu} color={toneColor(s.cpu, LIMITS.cpu, C.cpu)} value={pct(s.cpu)}
+            detail={<>
+              <div className="vw-kv-grid">
+                <KV label="User" value={pct(s.user)} /><KV label="System" value={pct(s.system)} />
+                <KV label="IO wait" value={pct(s.iowait)} /><KV label="Steal" value={pct(s.steal)} />
+                <KV label="Cores busy" value={s.cpu == null ? '—' : `${(s.cpu * k / 100).toFixed(2)} of ${k}`} /><KV label="Load 1/5/15" value={s.load} />
+              </div>
+              {s.coreUsage && s.coreUsage.length > 1 && <Cores usage={s.coreUsage} />}
+            </>}>
+            <Trend points={series} span={span} max={100} format={pct} height={44}
+              lines={[{ key: 'cpu', label: 'Average', color: C.cpu, fill: true }, { key: 'cpuMax', label: 'Peak', color: C.cpu, dashed: true }]} />
+          </Row>
+          <Row label="Disk" bar={s.disk} color={toneColor(s.disk, LIMITS.disk, C.disk)} value={pct(s.disk)}
+            detail={<div className="vw-kv-grid">
+              <KV label="Used" value={bytes(s.diskUsed)} /><KV label="Free" value={bytes(s.diskAvailable)} />
+              <KV label="Size" value={bytes(s.diskTotal)} /><KV label="Inodes" value={pct(s.inode)} />
+            </div>}>
+            <Trend points={series} span={span} max={100} format={pct} height={30} lines={[{ key: 'disk', label: 'Used', color: C.disk, fill: true }]} />
+          </Row>
+          {s.swapTotal ? <Row label="Swap" bar={swapPct} color={toneColor(swapPct, LIMITS.swap, C.sys)} value={pct(swapPct)} /> : null}
+          <Row label="Pressure" value={s.psi ? <span className="vw-psi-inline">CPU {pct(s.psi.cpu)} · Mem {pct(s.psi.memory)} · IO {pct(s.psi.io)}</span> : 'n/a'}
+            detail={s.psi ? <>
+              <div className="vw-kv-grid vw-kv-grid-3">
+                <KV label="CPU" value={<>{pct(s.psi.cpu)} <small>/ {pct(s.psi.cpu60)}</small></>} />
+                <KV label="Memory" value={<>{pct(s.psi.memory)} <small>/ {pct(s.psi.memory60)}</small></>} />
+                <KV label="IO" value={<>{pct(s.psi.io)} <small>/ {pct(s.psi.io60)}</small></>} />
+              </div>
+              <p className="vw-muted vw-note">Share of time tasks stalled waiting for the resource, 10 s / 60 s averages.</p>
+              <Trend points={series} span={span} format={pct} height={40}
+                lines={[{ key: 'psiCpu', label: 'CPU', color: C.cpu }, { key: 'psiMemory', label: 'Memory', color: C.mem }, { key: 'psiIo', label: 'IO', color: C.disk }]} />
+            </> : undefined} />
+        </Card>
+
+        <Card title="Memory" aside={<span className="vw-muted">{bytes(s.memoryUsed)} / {bytes(s.memoryTotal)}</span>}>
+          <div className="vw-mem-head">
+            <span className="vw-row-label">Pressure</span><Pill t={memoryPressure(s)} />
+            <b className="vw-mem-pct" style={{ color: toneColor(s.memory, LIMITS.memory, '') }}>{pct(s.memory)}</b>
+          </div>
+          <div className="vw-stack" role="img" aria-label="Memory composition">
+            {memParts.map(p => p.v && s.memoryTotal ? <i key={p.label} title={`${p.label}: ${bytes(p.v)}`} style={{ width: 100 * p.v / s.memoryTotal + '%', background: p.c }} /> : null)}
+          </div>
+          <div className="vw-kv-grid">
+            {memParts.map(p => <KV key={p.label} dot={p.c} label={p.label} value={bytes(p.v)} />)}
+            <KV label="Swap" value={s.swapTotal ? `${bytes(s.swapUsed)} / ${bytes(s.swapTotal)}` : 'Off'} />
+          </div>
+          <Trend points={series} span={span} max={100} format={pct} height={56} lines={[{ key: 'memory', label: 'Used', color: C.mem, fill: true }]} />
+          {s.swapTotal ? <Disclosure label="Swap activity">
+            <div className="vw-kv-grid"><KV label="Swap in" value={rate(s.swapInRate)} /><KV label="Swap out" value={rate(s.swapOutRate)} /></div>
+          </Disclosure> : null}
+        </Card>
+
+        <Card title="Network & disk I/O" aside={s.iface && <span className="vw-muted">{s.iface}</span>}>
+          <div className="vw-pair">
+            <div><span className="vw-pair-label"><Icon name="vw-down" aria-hidden="true" className="vw-icon" />In</span><b style={{ color: C.net }}>{rate(s.rxRate)}</b></div>
+            <div><span className="vw-pair-label"><Icon name="vw-up" aria-hidden="true" className="vw-icon" />Out</span><b style={{ color: C.net2 }}>{rate(s.txRate)}</b></div>
+          </div>
+          <Trend points={series} span={span} format={rate} height={48} lines={[{ key: 'rx', label: 'In', color: C.net, fill: true }, { key: 'tx', label: 'Out', color: C.net2 }]} />
+          <KV label="Disk read / write" value={`${rate(s.readRate)} / ${rate(s.writeRate)}`} />
+          <Disclosure label="Disk I/O & sockets">
+            <Trend points={series} span={span} format={rate} height={40} lines={[{ key: 'read', label: 'Read', color: C.disk, fill: true }, { key: 'write', label: 'Write', color: C.mem }]} />
+            <div className="vw-kv-grid">
+              <KV label="TCP connections" value={count(s.tcp)} /><KV label="TIME_WAIT" value={count(s.tcpTimeWait)} />
+              <KV label="Open files" value={count(s.openFiles)} /><KV label="Processes" value={count(s.processes)} />
+            </div>
+          </Disclosure>
+        </Card>
+
+        {data.bb ? <Card title="BB processes" aside={<span className="vw-muted">{bytes(data.bb.rss)} · {data.bb.count} procs</span>}>
+          {data.bb.parts.filter(p => p.rss >= 1024 * 1024).map(p => <div key={p.part} className="vw-bb" title={`${BB_PARTS[p.part].hint} · ${p.count} process${p.count > 1 ? 'es' : ''}`}>
+            <span className="vw-row-label">{BB_PARTS[p.part].label}</span>
+            <Bar value={100 * p.rss / data.bb!.rss} color={C.bb} />
+            <span className="vw-bb-num"><b>{bytes(p.rss)}</b>{p.cpu != null && <small>{pct(p.cpu * k)} CPU</small>}</span>
           </div>)}
-        </div>
-        <p className="vw-muted vw-note">CPU в процентах одного ядра, как в top: 200% = два ядра. {data.procsAt ? 'Снимок ' + ago(data.procsAt, now) + '.' : ''}</p>
-      </Section>}
+          <KV label="BB memory" value={<>{bytes(data.bb.rss)} <small>· {pct(100 * data.bb.rss / (s.memoryTotal ?? 1))} of RAM</small></>} />
+          <Trend points={series} span={span} format={bytes} height={40} lines={[{ key: 'bbRss', label: 'BB memory', color: C.bb, fill: true }]} />
+        </Card> : <Card title="Load">
+          <KV label="Load 1 / 5 / 15" value={s.load} />
+          <Trend points={series} span={span} format={v => v.toFixed(1)} height={60} lines={[{ key: 'load', label: 'Load 1m', color: C.bb, fill: true }]} />
+        </Card>}
+      </div>
 
+      {rows.length > 0 && <Card title="Top processes" className="vw-procs" aside={<>
+        <div className="vw-segment" role="group" aria-label="Grouping"><button aria-pressed={procView === 'apps'} onClick={() => setProcView('apps')}>Apps</button><button aria-pressed={procView === 'procs'} onClick={() => setProcView('procs')}>Procs</button></div>
+        <div className="vw-segment" role="group" aria-label="Sort by"><button aria-pressed={sortBy === 'cpu'} onClick={() => setSortBy('cpu')}>CPU</button><button aria-pressed={sortBy === 'rss'} onClick={() => setSortBy('rss')}>RAM</button></div>
+      </>}>
+        <div className="vw-proc vw-proc-head"><span>{procView === 'apps' ? 'Application' : 'Process'}</span><span>CPU · % of one core</span><span>Memory</span></div>
+        {shown.map(r => <div className="vw-proc" key={r.key}>
+          <span className="vw-proc-name"><b title={r.name}>{r.name}</b>{r.sub && <small>{r.sub}</small>}</span>
+          <span className="vw-proc-metric"><Bar value={r.cpu == null ? 0 : 100 * r.cpu / maxCpu} color={C.cpu} /><b>{r.cpu == null ? '—' : pct(r.cpu * k)}</b></span>
+          <span className="vw-proc-metric"><Bar value={100 * r.rss / maxRss} color={C.mem} /><b>{bytes(r.rss)}</b></span>
+        </div>)}
+        {rows.length > 5 && <button type="button" className="vw-more" onClick={() => setAllProcs(v => !v)}>{allProcs ? 'Show top 5' : `Show all ${rows.length}`}<Chevron open={allProcs} /></button>}
+      </Card>}
+
+      <footer className="vw-strip">
+        <span><Icon name="vw-clock" aria-hidden="true" className="vw-icon" />Up {uptime(s.uptime)}</span>
+        {data.info.cpuModel && <span title={data.info.cpuModel}><Icon name="vw-cpu" aria-hidden="true" className="vw-icon" />{data.info.cpuModel.replace(/\(R\)|\(TM\)|CPU|@.*$/g, '').replace(/\s+/g, ' ').trim()}</span>}
+        {data.info.kernel && <span><Icon name="vw-server" aria-hidden="true" className="vw-icon" />Linux {data.info.kernel.split('-')[0]}</span>}
+        <span><Icon name="vw-list" aria-hidden="true" className="vw-icon" />{count(s.processes)} procs</span>
+        <span className={s.oomKills ? 'vw-bad' : ''}><Icon name="vw-shield" aria-hidden="true" className="vw-icon" />{count(s.oomKills)} OOM</span>
+        {s.failedUnits && (s.failedUnits.length
+          ? <button type="button" className="vw-bad" onClick={() => setUnitsOpen(o => !o)} aria-expanded={unitsOpen}><Icon name="vw-alert" aria-hidden="true" className="vw-icon" />{s.failedUnits.length} failed unit{s.failedUnits.length > 1 ? 's' : ''}<Chevron open={unitsOpen} /></button>
+          : <span className="vw-good"><Icon name="vw-check" aria-hidden="true" className="vw-icon" />systemd OK</span>)}
+        <span className="vw-strip-meta">{data.config.source === 'local' ? 'Local' : data.config.source === 'ssh' ? `SSH ${data.config.host}` : `History ${data.config.host}`} · every {data.intervalMs / 60000}m · {count(data.stored)} samples</span>
+      </footer>
+      {unitsOpen && s.failedUnits && <div className="vw-units">{s.failedUnits.map(u => <code key={u}>{u}</code>)}</div>}
     </>}
-
-    <footer className="vw-foot vw-muted">
-      {data && <>
-        <span>{data.config.source === 'local' ? 'Локальный сбор, без SSH' : data.config.source === 'ssh' ? `SSH · ${data.config.host}` : `История · ${data.config.host}`}</span>
-        <span>каждые {data.intervalMs / 60000} мин</span>
-        <span>{data.stored.toLocaleString('ru-RU')} замеров{data.oldest ? ' с ' + time(data.oldest, true) : ''}</span>
-        <span>хранится 8 дней</span>
-      </>}
-    </footer>
   </div>;
 }
 
@@ -393,34 +414,36 @@ function useSummary(everyMs = 30000) {
 function Mini({ dismiss }: { dismiss(): void }) {
   const data = useSummary(15000), navigate = useBbNavigate(), now = useNow(5000);
   const s = data?.latest;
-  const pts: Point[] = (data?.spark ?? []).map(p => ({ at: p.at, cpu: p.cpu, memory: p.memory, disk: p.disk } as unknown as Point));
-  const to = now, from = to - 3600000, gap = 180000;
+  const pts = (data?.spark ?? []) as unknown as Point[];
+  const span: Span = { from: Math.max(now - 3600000, (pts[0]?.at ?? now) - 60000), to: now, gap: 180000 };
+  const state = !data ? 'loading' : data.error ? 'error' : data.stale ? 'stale' : 'live';
+  const mp = s ? memoryPressure(s) : 'good';
   return <div className="vw vw-mini">
-    {!s ? <div className="vw-muted vw-mini-empty">{!data ? 'Загрузка…' : data.error ?? 'Ждём первый замер'}</div> : <>
-      <Section title={data!.label} action={<span className={'vw-status is-' + (data!.error ? 'error' : data!.stale ? 'stale' : 'live')}><i />{ago(s.at, now)}</span>}>
-        <div className="vw-tiles vw-tiles-2">
-          <Tile icon="vw-cpu" label="CPU" value={pct(s.cpu)} color={toneColor(s.cpu, 75, 92, '')} />
-          <Tile icon="vw-gauge" label="Load" value={s.load.split(' ')[0]} color={toneColor(Number(s.load.split(' ')[0]) / cores(s) * 100, 80, 120, '')} />
-        </div>
-      </Section>
-      <Section title="Использование">
-        <UsageRow label="CPU" value={s.cpu} color={toneColor(s.cpu, 75, 92, C.cpu)}
-          trend={<Trend points={pts} lines={[{ key: 'cpu', label: 'CPU', color: C.cpu }]} from={from} to={to} gap={gap} max={100} format={v => pct(v)} height={40} />} />
-        <UsageRow label="Диск" value={s.disk} color={toneColor(s.disk, 80, 92, C.disk)} />
-      </Section>
-      <Section title="Память">
-        <div className="vw-mem-head">
-          <span className="vw-mem-label">Давление</span><Pill level={memoryLevel(s)} />
-          <b className="vw-mem-total">{bytes(s.memoryUsed)} / {bytes(s.memoryTotal, 0)}</b>
-        </div>
-        <KV label="Кеш файлов" value={bytes(s.memCache)} />
-        <KV label="Swap" value={s.swapTotal ? bytes(s.swapUsed) : 'отключён'} />
-        <Trend points={pts} lines={[{ key: 'memory', label: 'RAM', color: C.mem, fill: true }]} from={from} to={to} gap={gap} max={100} format={v => pct(v)} height={44} />
-      </Section>
-      {data!.bb && <LinkRow icon="vw-boxes" value={bytes(data!.bb.rss)}>Сам BB</LinkRow>}
-      <LinkRow icon="vw-clock">Работает {uptime(s.uptime)}</LinkRow>
+    <div className="vw-mini-head"><span className={'vw-status is-' + state}><i /></span><b title={data?.label}>{data?.label ?? 'VPS Watch'}</b><span className="vw-muted">{s ? ago(s.at, now) : ''}</span></div>
+    {!s ? <div className="vw-muted vw-mini-empty">{!data ? 'Loading…' : data.error ?? 'Waiting for the first sample'}</div> : <>
+      <div className="vw-readout">
+        <div><span>CPU</span><b style={{ color: toneColor(s.cpu, LIMITS.cpu, '') }}>{pct(s.cpu)}</b></div>
+        <div><span>RAM</span><b style={{ color: toneColor(s.memory, LIMITS.memory, '') }}><i className={'vw-dot vw-dot-' + mp} title={`Memory pressure: ${TONE_LABEL[mp]}`} />{pct(s.memory)}</b></div>
+        <div><span>DISK</span><b style={{ color: toneColor(s.disk, LIMITS.disk, '') }}>{pct(s.disk)}</b></div>
+      </div>
+      <div className="vw-mini-rows">
+        <Row label="CPU" bar={s.cpu} color={toneColor(s.cpu, LIMITS.cpu, C.cpu)} value={pct(s.cpu)}>
+          <Trend points={pts} span={span} max={100} format={pct} height={30} lines={[{ key: 'cpu', label: 'CPU', color: C.cpu, fill: true }]} />
+        </Row>
+        <Row label="RAM" bar={s.memory} color={toneColor(s.memory, LIMITS.memory, C.mem)} value={`${bytes(s.memoryUsed)}`}>
+          <Trend points={pts} span={span} max={100} format={pct} height={30} lines={[{ key: 'memory', label: 'RAM', color: C.mem, fill: true }]} />
+        </Row>
+      </div>
+      <div className="vw-mini-kv">
+        <KV label="Load" value={<>{(load1(s) / coresOf(s)).toFixed(2)}<small>/core</small></>} />
+        <KV label="Network" value={<>↓{rate(s.rxRate)} ↑{rate(s.txRate)}</>} />
+        {data!.bb && <KV label="BB" value={bytes(data!.bb.rss)} />}
+      </div>
+      <div className="vw-mini-foot">
+        <span className={s.oomKills || s.failedUnits?.length ? 'vw-bad' : 'vw-muted'}>Up {uptime(s.uptime)}{s.failedUnits?.length ? ` · ${s.failedUnits.length} failed` : ''}{s.oomKills ? ` · ${s.oomKills} OOM` : ''}</span>
+      </div>
     </>}
-    <LinkRow icon="vw-dashboard" onClick={() => { dismiss(); navigate.toPluginPanel('overview'); }}>Открыть дашборд</LinkRow>
+    <button type="button" className="vw-mini-open" onClick={() => { dismiss(); navigate.toPluginPanel('overview'); }}><Icon name="vw-dashboard" aria-hidden="true" className="vw-icon" />Open dashboard<Chevron /></button>
   </div>;
 }
 
@@ -428,19 +451,19 @@ function useHealthBadge(): ExperimentalBadge | null {
   const data = useSummary(60000);
   const s = data?.latest;
   if (!data || !data.config.enabled) return null;
-  if (data.error) return { tone: 'critical', text: 'ERR', label: 'Ошибка сбора метрик: ' + data.error.slice(0, 80) };
+  if (data.error) return { tone: 'critical', text: 'ERR', label: 'Metrics collection failed: ' + data.error.slice(0, 80) };
   if (!s) return null;
-  if (s.memory >= 95 || s.disk >= 92 || (s.psi?.memory ?? 0) >= 10) return { tone: 'critical', text: pct(Math.max(s.memory, s.disk)), label: `Критично: RAM ${pct(s.memory)}, диск ${pct(s.disk)}, давление памяти ${pct(s.psi?.memory, 1)}` };
-  if (s.memory >= 85 || s.disk >= 80 || (s.cpu ?? 0) >= 90 || s.failedUnits?.length) return { tone: 'warning', text: s.failedUnits?.length ? 'UNIT' : pct(Math.max(s.memory, s.disk, s.cpu ?? 0)), label: `Нагрузка: CPU ${pct(s.cpu)}, RAM ${pct(s.memory)}, диск ${pct(s.disk)}${s.failedUnits?.length ? ', упали сервисы' : ''}` };
-  if (data.stale) return { tone: 'warning', text: 'OLD', label: 'Метрики устарели' };
+  if (s.memory >= 95 || s.disk >= 92 || (s.psi?.memory ?? 0) >= LIMITS.psiMemory[1]) return { tone: 'critical', text: pct(Math.max(s.memory, s.disk)), label: `Critical: RAM ${pct(s.memory)}, disk ${pct(s.disk)}, memory pressure ${pct(s.psi?.memory)}` };
+  if (s.memory >= 85 || s.disk >= 80 || (s.cpu ?? 0) >= 90 || s.failedUnits?.length || s.oomKills) return { tone: 'warning', text: s.failedUnits?.length ? 'UNIT' : pct(Math.max(s.memory, s.disk, s.cpu ?? 0)), label: `Needs attention: CPU ${pct(s.cpu)}, RAM ${pct(s.memory)}, disk ${pct(s.disk)}${s.failedUnits?.length ? ', failed units' : ''}${s.oomKills ? ', OOM kills' : ''}` };
+  if (data.stale) return { tone: 'warning', text: 'OLD', label: 'Metrics are stale' };
   return null;
 }
 
 // ── settings ────────────────────────────────────────────────────────────────
 const SOURCES: { value: Config['source']; title: string; detail: string }[] = [
-  { value: 'local', title: 'Этот сервер BB', detail: 'Читает /proc прямо на машине, где работает BB. Без SSH и агентов. Включает раздел «Сам BB».' },
-  { value: 'ssh', title: 'Другой VPS по SSH', detail: 'Один короткий SSH-запрос за интервал. Нужен alias с ключом и известным host key.' },
-  { value: 'history', title: 'История сборщика на VPS', detail: 'Читает /var/log/vps-history по SSH. Нужен установленный vps-metrics.py.' },
+  { value: 'local', title: 'This BB server', detail: 'Reads /proc on the machine that runs BB. No SSH, no agent. Includes the BB processes card.' },
+  { value: 'ssh', title: 'Another VPS over SSH', detail: 'One short SSH call per interval. Needs an alias with key auth and a known host key.' },
+  { value: 'history', title: 'Collector history on a VPS', detail: 'Reads /var/log/vps-history over SSH. Needs vps-metrics.py installed there.' },
 ];
 function Settings() {
   const rpc = useRpc<typeof rpcContract>();
@@ -455,8 +478,8 @@ function Settings() {
       setPending(true); setSaved(false);
       try { await rpc.call('configure', c); await reload(); setDraft(null); setSaved(true); setError(''); } catch (err) { setError(String(err)); } finally { setPending(false); }
     }}>
-      {!c ? <p>Загрузка…</p> : <>
-        <fieldset><legend>Что мониторить</legend>
+      {!c ? <p>Loading…</p> : <>
+        <fieldset><legend>What to monitor</legend>
           {SOURCES.map(o => <label key={o.value} className={'vw-option' + (c.source === o.value ? ' on' : '')}>
             <input type="radio" name="source" checked={c.source === o.value} onChange={() => set({ source: o.value, minutes: o.value === 'local' ? 1 : Math.max(5, c.minutes) })} />
             <span><b>{o.title}</b><small>{o.detail}</small></span>
@@ -464,14 +487,14 @@ function Settings() {
         </fieldset>
         {c.source !== 'local' && <label className="vw-field">SSH alias
           <input required pattern="[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}" value={c.host} placeholder="personal-vps" onChange={e => set({ host: e.target.value })} />
-          <small>Alias из ~/.ssh/config машины, где работает BB-сервер.</small>
+          <small>An alias from ~/.ssh/config on the machine that runs the BB server.</small>
         </label>}
-        <label className="vw-field">Интервал замеров
-          <select value={intervals.includes(c.minutes) ? c.minutes : intervals[0]} onChange={e => set({ minutes: Number(e.target.value) })}>{intervals.map(m => <option key={m} value={m}>{m === 1 ? 'каждую минуту' : `каждые ${m} мин`}</option>)}</select>
+        <label className="vw-field">Sampling interval
+          <select value={intervals.includes(c.minutes) ? c.minutes : intervals[0]} onChange={e => set({ minutes: Number(e.target.value) })}>{intervals.map(m => <option key={m} value={m}>{m === 1 ? 'Every minute' : `Every ${m} minutes`}</option>)}</select>
         </label>
-        <label className="vw-check"><input type="checkbox" checked={c.enabled} onChange={e => set({ enabled: e.target.checked })} />Мониторинг включён</label>
-        <div className="vw-actions"><button className="vw-btn vw-primary" disabled={pending || !draft} type="submit">{pending ? 'Сохранение…' : 'Сохранить'}</button>{saved && <span role="status" className="vw-muted">Сохранено</span>}</div>
-        <p className="vw-muted">Смена источника очищает историю. Замеры хранятся 8 дней в базе плагина и собираются, пока запущен BB.</p>
+        <label className="vw-check"><input type="checkbox" checked={c.enabled} onChange={e => set({ enabled: e.target.checked })} />Monitoring enabled</label>
+        <div className="vw-actions"><button className="vw-btn vw-primary" disabled={pending || !draft} type="submit">{pending ? 'Saving…' : 'Save'}</button>{saved && <span role="status" className="vw-muted">Saved</span>}</div>
+        <p className="vw-muted">Changing the source clears history. Samples are kept for 8 days in the plugin database and collected while BB runs.</p>
       </>}
       {error && <p role="alert" className="vw-alert vw-alert-bad">{error}</p>}
     </form>
@@ -482,5 +505,5 @@ export default definePluginApp(app => {
   for (const [name, component] of Object.entries(ICONS)) app.experimental_icons.register({ name, component });
   app.slots.navPanel({ id: 'overview', title: 'VPS Watch', icon: 'vw-server', path: 'overview', component: Page, experimental_useBadge: useHealthBadge });
   app.slots.settingsSection({ id: 'connection', title: 'VPS Watch', component: Settings });
-  app.experimental_sidebarFooter.register({ kind: 'disclosure', id: 'mini', label: 'Ресурсы сервера', icon: 'vw-activity', component: Mini });
+  app.experimental_sidebarFooter.register({ kind: 'disclosure', id: 'mini', label: 'Server resources', icon: 'vw-activity', component: Mini });
 });

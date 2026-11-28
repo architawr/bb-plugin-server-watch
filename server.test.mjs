@@ -20,7 +20,7 @@ test('v1 config migrates to local monitoring; validation, configuration, CLI and
  const b=await harness.behavior.callRpc('status',{hours:24});
  assert.equal(b.config.host,'personal');assert.equal(b.attempt,null);assert.deepEqual(b.series,[]);assert.equal(b.label,'personal');
  const cli=await harness.behavior.runCli(['status','--json']);assert.equal(cli.exitCode,0);assert.equal(JSON.parse(cli.stdout).config.minutes,15);
- const text=await harness.behavior.runCli(['status']);assert.match(text.stdout,/замеров ещё нет/);
+ const text=await harness.behavior.runCli(['status']);assert.match(text.stdout,/no samples yet/);
  assert.equal((await harness.behavior.runCli(['history','--hours','2'])).exitCode,1);
  } finally {await harness.lifecycle.dispose();}
 });

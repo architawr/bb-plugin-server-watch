@@ -125,7 +125,7 @@ export default async function plugin(bb: BbPluginApi) {
       prune.run(Date.now() - RETENTION_MS);
       error = null;
     } catch (cause) {
-      if (!disposed && version === generation) error = cause instanceof Error ? cause.message : 'Ошибка сбора';
+      if (!disposed && version === generation) error = cause instanceof Error ? cause.message : 'Collection failed';
     } finally { controllers.delete(controller); busy = false; }
   }
 
@@ -194,15 +194,15 @@ export default async function plugin(bb: BbPluginApi) {
   const BB_PART: Record<string, string> = { server: 'server', daemon: 'host daemon', plugins: 'plugin workers', agents: 'agents & terminals', launcher: 'launcher' };
   bb.cli.register({
     name: 'vps-watch',
-    summary: 'Мониторинг ресурсов сервера BB (и других VPS по SSH)',
+    summary: 'Resource monitor for the BB server (and other VPS over SSH)',
     commands: [
-      { name: 'status', summary: 'Текущие метрики, давление, BB и топ процессов из кеша, без нового замера', usage: 'bb vps-watch status [--json]' },
-      { name: 'history', summary: 'Сжатая история за 1, 6, 24, 72 или 168 часов (JSON)', usage: 'bb vps-watch history [--hours 24]' },
+      { name: 'status', summary: 'Current metrics, pressure, BB tree and top processes from cache; never samples', usage: 'bb vps-watch status [--json]' },
+      { name: 'history', summary: 'Bucketed history for 1, 6, 24, 72 or 168 hours (JSON)', usage: 'bb vps-watch history [--hours 24]' },
     ],
     async run(argv) {
       if (argv[0] === 'history') {
         const i = argv.indexOf('--hours'), hours = i >= 0 ? Number(argv[i + 1]) : 24;
-        if (!(RANGES as readonly number[]).includes(hours)) return { exitCode: 1, stderr: 'Допустимо --hours 1|6|24|72|168' };
+        if (!(RANGES as readonly number[]).includes(hours)) return { exitCode: 1, stderr: '--hours must be 1, 6, 24, 72 or 168' };
         const s = status(hours);
         return { exitCode: 0, stdout: JSON.stringify({ label: s.label, hours, bucketMs: s.bucketMs, points: s.series }) };
       }
@@ -214,9 +214,9 @@ export default async function plugin(bb: BbPluginApi) {
         return { exitCode: 0, stdout: JSON.stringify({ ...s, latest: s.latest ? latestLean : null, spark: undefined, procs, groups, procsAt }) };
       }
       const l = s.latest;
-      if (!l) return { exitCode: 0, stdout: `${s.label}: замеров ещё нет${s.error ? ' · ошибка: ' + s.error : ''}\n` };
+      if (!l) return { exitCode: 0, stdout: `${s.label}: no samples yet${s.error ? ' · error: ' + s.error : ''}\n` };
       const lines = [
-        `${s.label} · ${config.source} · замер ${new Date(l.at).toISOString()}${s.stale ? ' · УСТАРЕЛ' : ''}${s.error ? ' · ошибка: ' + s.error : ''}`,
+        `${s.label} · ${config.source} · sampled ${new Date(l.at).toISOString()}${s.stale ? ' · STALE' : ''}${s.error ? ' · error: ' + s.error : ''}`,
         [info.os, info.kernel && 'kernel ' + info.kernel, info.cpuModel].filter(Boolean).join(' · '),
         `CPU    ${pct(l.cpu)} of ${l.cores ?? '?'} vCPU · user ${pct(l.user)} · system ${pct(l.system)} · iowait ${pct(l.iowait)} · steal ${pct(l.steal)} · load ${l.load}`,
         `RAM    ${pct(l.memory)} · ${fmtBytes(l.memoryUsed)} / ${fmtBytes(l.memoryTotal)} · apps ${fmtBytes(l.memApps)} · cache ${fmtBytes(l.memCache)} · shared ${fmtBytes(l.memShared)} · swap ${fmtBytes(l.swapUsed)} / ${fmtBytes(l.swapTotal)}`,

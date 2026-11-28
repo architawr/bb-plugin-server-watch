@@ -139,7 +139,7 @@ export function parseSnapshot(raw: string, previous?: Sample, previousTicks?: Pr
   const s = sections(raw);
   const statLines = (s.STAT ?? '').split('\n');
   const ticks = statLines[0]?.split(/\s+/).slice(1).map(Number) ?? [];
-  if (!statLines[0]?.startsWith('cpu ') || ticks.length < 4 || ticks.some(x => !Number.isFinite(x))) throw new Error('Некорректный /proc/stat');
+  if (!statLines[0]?.startsWith('cpu ') || ticks.length < 4 || ticks.some(x => !Number.isFinite(x))) throw new Error('Malformed /proc/stat');
   // guest/guest_nice (fields 9-10) are already counted in user/nice.
   const cpuTicks = Array.from({ length: 8 }, (_, i) => ticks[i] ?? 0);
   const total = cpuTicks.reduce((a, b) => a + b, 0), idle = cpuTicks[3] + cpuTicks[4];
@@ -151,13 +151,13 @@ export function parseSnapshot(raw: string, previous?: Sample, previousTicks?: Pr
 
   const mem: Record<string, number> = Object.fromEntries((s.MEM ?? '').split('\n').map(l => { const [key, value] = l.split(/:\s*/); return [key, Number(value?.split(/\s+/)[0])]; }));
   const uptime = Number((s.UP ?? '').split(/\s+/)[0]);
-  if (!(mem.MemTotal > 0) || !Number.isFinite(mem.MemAvailable) || !Number.isFinite(uptime)) throw new Error('Неполные системные метрики');
+  if (!(mem.MemTotal > 0) || !Number.isFinite(mem.MemAvailable) || !Number.isFinite(uptime)) throw new Error('Incomplete system metrics');
 
   const df = (text: string | undefined) => {
     const row = (text ?? '').split('\n').at(-1)!.trim().split(/\s+/);
     const [t, used, available] = row.slice(1, 4).map(Number);
     const pct = Number(row[4]?.replace('%', ''));
-    if (![t, used, available, pct].every(Number.isFinite) || t <= 0 || used < 0 || available < 0) throw new Error('Некорректный df');
+    if (![t, used, available, pct].every(Number.isFinite) || t <= 0 || used < 0 || available < 0) throw new Error('Malformed df output');
     return { total: t, used, available, pct };
   };
   const disk = df(s.DISK), inode = df(s.INODE);
@@ -314,7 +314,7 @@ export const HOST_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
 const MAX_OUTPUT = 8 * 1024 * 1024;
 
 export function collect(host: string, signal: AbortSignal, command = COMMAND): Promise<string> {
-  if (!HOST_PATTERN.test(host)) throw new Error('Укажите SSH alias: буквы, цифры, точка, дефис или подчёркивание');
+  if (!HOST_PATTERN.test(host)) throw new Error('SSH alias may contain letters, digits, dot, dash and underscore');
   return new Promise((resolve, reject) => execFile('ssh', ['-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=8', '-o', 'ConnectionAttempts=1', '-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=1', host, command], { timeout: 15000, maxBuffer: MAX_OUTPUT, signal }, (error, stdout) => {
     // `cat /proc/[0-9]*/stat` races with exiting processes; a complete script output is still valid.
     if (stdout && stdout.includes('\nEND\n')) return resolve(stdout);
@@ -327,6 +327,6 @@ export function collect(host: string, signal: AbortSignal, command = COMMAND): P
 export function collectLocal(signal: AbortSignal, command = COMMAND): Promise<string> {
   return new Promise((resolve, reject) => execFile('/bin/sh', ['-c', command], { timeout: 15000, maxBuffer: MAX_OUTPUT, signal }, (error, stdout) => {
     if (stdout && stdout.includes('\nEND\n')) return resolve(stdout);
-    reject(new Error('Локальный сбор: ' + (error?.message ?? 'пустой ответ').slice(0, 400)));
+    reject(new Error('Local collection: ' + (error?.message ?? 'empty output').slice(0, 400)));
   }));
 }
