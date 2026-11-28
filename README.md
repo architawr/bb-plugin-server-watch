@@ -12,11 +12,18 @@ Resource monitor for the machine that runs the BB server — and, optionally, fo
 
 ## What you see
 
-- **Dashboard** (sidebar → VPS Watch): ring gauges for CPU / RAM / root disk, network and disk IO rates, interactive charts for 1 h – 7 d (CPU average + peak + iowait, RAM + swap, network, load vs. cores, disk IO, disk fill), and the top-10 processes by CPU or memory.
-- **Sidebar footer widget** (Activity icon): CPU / RAM / disk bars and a 1-hour CPU sparkline.
-- **Navigation badge**: appears only when something needs attention (RAM ≥ 85 %, disk ≥ 80 %, CPU ≥ 90 %, stale data, collection errors).
+The look follows a macOS system-stats popover: titled panels, tinted tiles, bar rows with a trend under each (dashed ceiling + value chip), pressure pills, link rows.
 
-CPU is the share of all ticks between two samples (iowait counts as idle; shown separately, as is steal). Per-process CPU is shown like `top`: percent of one core. Memory "used" excludes reclaimable cache (`MemTotal − MemAvailable`). Network rates use the default-route interface. Binary units (GiB, MiB).
+- **Давление** — PSI tiles for CPU, memory and IO (share of time tasks stalled, avg10) with Норма / Повышенное / Высокое, plus load per core.
+- **Использование** — CPU, disk and swap rows. CPU expands into user / system / iowait / steal and per-core columns.
+- **Память** — pressure pill, used / total, composition bar: apps (AnonPages), shared/tmpfs, file cache; swap and swap in/out.
+- **Сеть и диск** — rates on the default-route interface, disk IO, TCP connections (+ time-wait), open files.
+- **Сам BB** (local source) — the BB process tree split into server, host daemon, plugin workers, agents & terminals, launcher, with RSS, CPU and a memory trend.
+- **Процессы** — top 10 by CPU or memory, as processes or grouped by application; kernel threads hidden.
+- **Система** — uptime, CPU model, OS and kernel, process count, OOM kills since boot, failed systemd units.
+- **Sidebar footer widget** (Activity icon) — the same style in miniature. **Navigation badge** only when something needs attention (RAM, disk, CPU, memory pressure, failed units, stale data, errors).
+
+Icons ship with the plugin (`icons.tsx`, registered as `vw-*`), so they do not depend on the host icon set.
 
 ## Storage
 
