@@ -61,7 +61,7 @@
 }
 .vw-iconbtn:hover:not(:disabled) { background: var(--vw-track); }
 .vw-iconbtn:disabled { opacity: .45; cursor: default; }
-.vw-segment { display: inline-flex; background: var(--vw-tile); border-radius: 8px; padding: 2px; gap: 2px; }
+.vw-segment { display: inline-flex; background: var(--vw-tile); border: 1px solid var(--vw-hair); border-radius: 8px; padding: 2px; gap: 2px; }
 .vw-segment button {
   font: inherit; font-size: 12px; font-weight: 500; color: var(--muted-foreground); cursor: pointer;
   border: 0; background: transparent; padding: 3px 9px; border-radius: 6px; transition: background .15s, color .15s;
@@ -86,6 +86,7 @@
 .vw-vital-label .vw-icon { width: 12px; height: 12px; }
 .vw-vital-value { font-size: 22px; font-weight: 700; letter-spacing: -.02em; line-height: 1.25; min-height: 28px; display: flex; align-items: center; }
 .vw-vital-sub { font-size: 11.5px; color: var(--muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+@container vw (max-width: 919px) { .vw-head-specs { display: none; } }
 @container vw (max-width: 620px) { .vw-vitals { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* ── cards in an aligned 2×2 grid ───────────────────────────────────────── */
@@ -109,8 +110,9 @@
   padding: 11px 14px 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0;
 }
 .vw-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 22px; }
-.vw h2 { font-size: 13px; font-weight: 700; color: var(--vw-text-2); white-space: nowrap; }
-.vw-card-aside { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.vw h2 { font-size: 13px; font-weight: 700; color: var(--vw-text-2); white-space: nowrap; display: flex; align-items: center; gap: 8px; }
+.vw h2 .vw-pill { font-size: 11px; padding: 1px 8px 1px 6px; }
+.vw-card-aside { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
 
 /* rows */
 .vw-row { display: flex; flex-direction: column; gap: 3px; }
@@ -142,7 +144,7 @@
 .vw-kv { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 12.5px; min-width: 0; }
 .vw-kv > span { color: var(--vw-text-2); display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 .vw-kv > b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vw-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 22px; }
+.vw-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 22px; font-size: 12px; }
 .vw-kv-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .vw-swatch { width: 8px; height: 8px; border-radius: 2.5px; display: inline-block; }
 .vw-note { font-size: 11.5px; }
@@ -160,7 +162,7 @@
 
 /* memory */
 .vw-mem-head { display: flex; align-items: center; gap: 10px; }
-.vw-mem-pct { margin-left: auto; font-size: 13.5px; font-weight: 700; }
+.vw-mem-pct { font-size: 13.5px; font-weight: 700; }
 .vw-stack { display: flex; height: 7px; border-radius: 4px; overflow: hidden; background: var(--vw-track); gap: 2px; }
 .vw-stack i { display: block; height: 100%; min-width: 2px; }
 
@@ -202,9 +204,14 @@
 .vw-tip b { margin-left: auto; padding-left: 12px; font-weight: 600; }
 
 /* BB */
-.vw-bb { display: grid; grid-template-columns: 128px minmax(0, 1fr) 112px; align-items: center; gap: 10px; }
-.vw-bb-num { display: flex; align-items: baseline; justify-content: flex-end; gap: 6px; white-space: nowrap; }
-.vw-bb-num b { font-weight: 700; }
+.vw-bb { display: grid; grid-template-columns: 124px minmax(40px, 1fr) 62px 44px; align-items: center; gap: 10px; min-height: 22px; }
+.vw-bb-head { font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted-foreground); min-height: 0; }
+.vw-bb-head > :nth-child(n+3) { text-align: right; }
+.vw-bb-num { font-weight: 700; text-align: right; white-space: nowrap; }
+.vw-bb-cpu { text-align: right; white-space: nowrap; }
+.vw-dim { opacity: .45; }
+.vw-caption { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted-foreground); border-top: 1px solid var(--vw-hair); padding-top: 6px; }
+.vw-trend-grow { flex: 1 1 auto; }
 
 /* processes */
 .vw-proc { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: center; padding: 3px 0; }
@@ -220,7 +227,7 @@
 }
 .vw-more .vw-chev { transform: rotate(90deg); }
 .vw-more .vw-chev.vw-chev-open { transform: rotate(-90deg); }
-@container vw (max-width: 560px) { .vw-proc { grid-template-columns: minmax(0, 1fr) 64px 64px; gap: 10px; } .vw-proc-metric { grid-template-columns: 1fr; } .vw-proc-metric .vw-bar { display: none; } .vw-bb { grid-template-columns: 1fr 90px; } .vw-bb .vw-bar { display: none; } }
+@container vw (max-width: 560px) { .vw-proc { grid-template-columns: minmax(0, 1fr) 64px 64px; gap: 10px; } .vw-proc-metric { grid-template-columns: 1fr; } .vw-proc-metric .vw-bar { display: none; } .vw-bb { grid-template-columns: 1fr 90px; } .vw-bb { grid-template-columns: minmax(0, 1fr) 62px 44px; } .vw-bb > .vw-bar, .vw-bb-head > :nth-child(2) { display: none; } }
 
 /* system strip */
 .vw-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--vw-text-2); padding: 2px 2px 0; }

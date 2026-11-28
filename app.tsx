@@ -28,6 +28,16 @@ const bytes = (v: number | null | undefined) => {
   return (i === 0 || x >= 100 ? x.toFixed(0) : x.toFixed(1)) + ' ' + units[i];
 };
 const rate = (v: number | null | undefined) => v == null ? '—' : bytes(v) + '/s';
+/** Two rates in one unit, e.g. "↓91 ↑134 KB/s" or "R 1.1 · W 52 KB/s". */
+const ratePair = (a: number | null | undefined, b: number | null | undefined, [la, lb]: [string, string], sep = ' ') => {
+  if (a == null && b == null) return '—';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let i = 0; const top = Math.max(a ?? 0, b ?? 0);
+  while (top / 1024 ** i >= 1024 && i < units.length - 1) i++;
+  if (i === 0 && top >= 1) i = top >= 1024 ? 1 : 0;
+  const f = (v: number | null | undefined) => { if (v == null) return '—'; const x = v / 1024 ** i; return x >= 10 || i === 0 ? x.toFixed(0) : x.toFixed(1); };
+  return `${la}${f(a)}${sep}${lb}${f(b)} ${units[i]}/s`;
+};
 const count = (v: number | null | undefined) => v == null ? '—' : Math.round(v).toLocaleString('en-US');
 const ago = (at: number | null | undefined, now: number) => {
   if (!at) return '—';
@@ -75,14 +85,14 @@ function useNow(everyMs = 1000) {
   return now;
 }
 function useWidth<E extends HTMLElement>() {
-  const ref = useRef<E>(null), [width, setWidth] = useState(0);
+  const ref = useRef<E>(null), [size, setSize] = useState({ w: 0, h: 0 });
   useEffect(() => {
     if (!ref.current) return;
-    const ro = new ResizeObserver(([e]) => setWidth(Math.round(e.contentRect.width)));
+    const ro = new ResizeObserver(([e]) => setSize({ w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) }));
     ro.observe(ref.current);
     return () => ro.disconnect();
   }, []);
-  return [ref, width] as const;
+  return [ref, size.w, size.h] as const;
 }
 
 // ── primitives ──────────────────────────────────────────────────────────────
@@ -122,8 +132,8 @@ function Disclosure({ label, children }: { label: string; children: ReactNode })
     {open && <div className="vw-disclosure-body">{children}</div>}
   </div>;
 }
-function KV({ label, value, dot }: { label: ReactNode; value: ReactNode; dot?: string }) {
-  return <div className="vw-kv"><span>{dot && <i className="vw-swatch" style={{ background: dot }} />}{label}</span><b>{value}</b></div>;
+function KV({ label, value, dot, title }: { label: ReactNode; value: ReactNode; dot?: string; title?: string }) {
+  return <div className="vw-kv" title={title}><span>{dot && <i className="vw-swatch" style={{ background: dot }} />}{label}</span><b>{value}</b></div>;
 }
 
 type Line = { key: keyof Point; color: string; label: string; fill?: boolean; dashed?: boolean };
@@ -134,8 +144,9 @@ function niceMax(v: number) {
   return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
 }
 /** Trend with a dashed ceiling and a value chip, soft fill and a hover readout. */
-function Trend({ points, lines, span, max, format, height = 44 }: { points: Point[]; lines: Line[]; span: Span; max?: number; format: (v: number) => string; height?: number }) {
-  const [ref, width] = useWidth<HTMLDivElement>();
+function Trend({ points, lines, span, max, format, height: minHeight = 44, grow }: { points: Point[]; lines: Line[]; span: Span; max?: number; format: (v: number) => string; height?: number; grow?: boolean }) {
+  const [ref, width, measured] = useWidth<HTMLDivElement>();
+  const height = grow ? Math.max(minHeight, measured) : minHeight;
   const [hover, setHover] = useState<number | null>(null);
   const { from, to, gap } = span;
   const top = 8, bottom = 2, plotH = height - top - bottom;
@@ -159,7 +170,7 @@ function Trend({ points, lines, span, max, format, height = 44 }: { points: Poin
   };
   const id = useMemo(() => 'vwt' + Math.random().toString(36).slice(2, 8), []);
   const hovered = hover == null ? null : points[hover];
-  return <div ref={ref} className="vw-trend" style={{ height }}
+  return <div ref={ref} className={'vw-trend' + (grow ? ' vw-trend-grow' : '')} style={grow ? { minHeight } : { height }}
     onPointerMove={e => {
       if (!points.length || !width) return;
       const at = from + (e.clientX - e.currentTarget.getBoundingClientRect().left) / width * (to - from);
@@ -231,7 +242,7 @@ function Page() {
   // Fit the time axis to the data when history covers under a quarter of the range.
   const to = Math.floor(now / 15000) * 15000, rangeFrom = to - hours * 3600000;
   const firstAt = series.find(p => p.at >= rangeFrom)?.at;
-  const fitted = firstAt != null && (to - firstAt) < 0.25 * (to - rangeFrom);
+  const fitted = firstAt != null && (to - firstAt) < 0.6 * (to - rangeFrom);
   const span: Span = { from: fitted ? firstAt! - (data?.bucketMs ?? 60000) : rangeFrom, to, gap: Math.max((data?.bucketMs ?? 60000) * 2.5, 180000) };
 
   const state = !data ? 'loading' : !data.config.enabled ? 'paused' : data.error ? 'error' : data.stale ? 'stale' : s ? 'live' : 'waiting';
@@ -264,7 +275,7 @@ function Page() {
     { label: 'Apps', v: s.memApps, c: C.mem },
     { label: 'Shared', v: s.memShared, c: C.sys },
     { label: 'Kernel & other', v: s.memoryUsed != null ? Math.max(0, s.memoryUsed - (s.memApps ?? 0) - (s.memShared ?? 0)) : undefined, c: C.bb },
-    { label: 'Cache (free-able)', v: s.memCache, c: 'var(--vw-cache)' },
+    { label: 'Cache', v: s.memCache, c: 'var(--vw-cache)', hint: 'File cache: reclaimable, not counted as used' },
   ] : [];
   const worst = s ? worstPressure(s) : null;
 
@@ -273,7 +284,7 @@ function Page() {
       <div className="vw-head-title">
         <Icon name="vw-server" aria-hidden="true" className="vw-icon vw-head-icon" />
         <h1>{data?.label ?? 'VPS Watch'}</h1>
-        <span className="vw-head-specs">{[data?.info.os, s && `${s.cores ?? '?'} vCPU`, s && `${bytes(s.memoryTotal)} RAM`, s && `${bytes(s.diskTotal)} disk`].filter(Boolean).join(' · ')}</span>
+        <span className="vw-head-specs">{[data?.info.os?.replace(/ LTS$/, ''), s && `${s.cores ?? '?'} vCPU`, s && `${bytes(s.memoryTotal)} RAM`, s && `${bytes(s.diskTotal)} disk`].filter(Boolean).join(' · ')}</span>
       </div>
       <div className="vw-head-actions">
         <span className={'vw-status is-' + state}><i />{stateLabel}{s && <small>{ago(s.at, now)}</small>}</span>
@@ -332,22 +343,18 @@ function Page() {
             </> : undefined} />
         </Card>
 
-        <Card title="Memory" className="vw-a-mem" aside={<span className="vw-muted">{bytes(s.memoryUsed)} / {bytes(s.memoryTotal)}</span>}>
-          <div className="vw-mem-head">
-            <span className="vw-row-label">Pressure</span><Pill t={memoryPressure(s)} />
-            <b className="vw-mem-pct" style={{ color: toneColor(s.memory, LIMITS.memory, '') }}>{pct(s.memory)}</b>
-          </div>
+        <Card title={<>Memory <Pill t={memoryPressure(s)} text={`${TONE_LABEL[memoryPressure(s)]} pressure`} /></>} className="vw-a-mem" aside={<><span className="vw-muted">{bytes(s.memoryUsed)} / {bytes(s.memoryTotal)}</span><b className="vw-mem-pct" style={{ color: toneColor(s.memory, LIMITS.memory, '') }}>{pct(s.memory)}</b></>}>
           <div className="vw-stack" role="img" aria-label="Memory composition">
             {memParts.map(p => p.v && s.memoryTotal ? <i key={p.label} title={`${p.label}: ${bytes(p.v)}`} style={{ width: 100 * p.v / s.memoryTotal + '%', background: p.c }} /> : null)}
           </div>
           <div className="vw-kv-grid">
-            {memParts.map(p => <KV key={p.label} dot={p.c} label={p.label} value={bytes(p.v)} />)}
+            {memParts.map(p => <KV key={p.label} dot={p.c} label={p.label} value={bytes(p.v)} title={'hint' in p ? p.hint : undefined} />)}
           </div>
           <div className="vw-kv-grid">
             <KV label="Available" value={bytes(s.memoryTotal != null && s.memoryUsed != null ? s.memoryTotal - s.memoryUsed : undefined)} />
             <KV label="Swap" value={s.swapTotal ? `${bytes(s.swapUsed)} / ${bytes(s.swapTotal)}` : 'Off'} />
           </div>
-          <Trend points={series} span={span} max={100} format={pct} height={56} lines={[{ key: 'memory', label: 'Used', color: C.mem, fill: true }]} />
+          <Trend points={series} span={span} max={100} format={pct} height={48} grow lines={[{ key: 'memory', label: 'Used', color: C.mem, fill: true }]} />
           {s.swapTotal ? <Disclosure label="Swap activity">
             <div className="vw-kv-grid"><KV label="Swap in" value={rate(s.swapInRate)} /><KV label="Swap out" value={rate(s.swapOutRate)} /></div>
           </Disclosure> : null}
@@ -358,8 +365,8 @@ function Page() {
             <div><span className="vw-pair-label"><Icon name="vw-down" aria-hidden="true" className="vw-icon" />In</span><b style={{ color: C.net }}>{rate(s.rxRate)}</b></div>
             <div><span className="vw-pair-label"><Icon name="vw-up" aria-hidden="true" className="vw-icon" />Out</span><b style={{ color: C.net2 }}>{rate(s.txRate)}</b></div>
           </div>
-          <Trend points={series} span={span} format={rate} height={48} lines={[{ key: 'rx', label: 'In', color: C.net, fill: true }, { key: 'tx', label: 'Out', color: C.net2 }]} />
-          <KV label="Disk read / write" value={`${rate(s.readRate)} / ${rate(s.writeRate)}`} />
+          <Trend points={series} span={span} format={rate} height={48} grow lines={[{ key: 'rx', label: 'In', color: C.net, fill: true }, { key: 'tx', label: 'Out', color: C.net2 }]} />
+          <KV label="Disk I/O" value={ratePair(s.readRate, s.writeRate, ['R ', 'W '], ' · ')} />
           <Disclosure label="Disk I/O & sockets">
             <Trend points={series} span={span} format={rate} height={40} lines={[{ key: 'read', label: 'Read', color: C.disk, fill: true }, { key: 'write', label: 'Write', color: C.mem }]} />
             <div className="vw-kv-grid">
@@ -370,13 +377,15 @@ function Page() {
         </Card>
 
         {data.bb && <Card title="BB processes" className="vw-a-bb" aside={<span className="vw-muted">{bytes(data.bb.rss)} · {data.bb.count} procs</span>}>
+          <div className="vw-bb vw-bb-head"><span>Part</span><span /><span>Memory</span><span>CPU</span></div>
           {data.bb.parts.filter(p => p.rss >= 1024 * 1024).map(p => <div key={p.part} className="vw-bb" title={`${BB_PARTS[p.part].hint} · ${p.count} process${p.count > 1 ? 'es' : ''}`}>
             <span className="vw-row-label">{BB_PARTS[p.part].label}</span>
             <Bar value={100 * p.rss / data.bb!.rss} color={C.bb} />
-            <span className="vw-bb-num"><b>{bytes(p.rss)}</b>{p.cpu != null && <small>{pct(p.cpu * k)} CPU</small>}</span>
+            <b className="vw-bb-num">{bytes(p.rss)}</b>
+            <small className={'vw-bb-cpu' + (!p.cpu ? ' vw-dim' : '')}>{p.cpu == null ? '—' : pct(p.cpu * k)}</small>
           </div>)}
-          <KV label="BB memory" value={<>{bytes(data.bb.rss)} <small>· {pct(100 * data.bb.rss / (s.memoryTotal ?? 1))} of RAM</small></>} />
-          <Trend points={series} span={span} format={bytes} height={40} lines={[{ key: 'bbRss', label: 'BB memory', color: C.bb, fill: true }]} />
+          <div className="vw-caption"><span>Memory over time</span><span>{pct(100 * data.bb.rss / (s.memoryTotal ?? 1))} of RAM</span></div>
+          <Trend points={series} span={span} format={bytes} height={40} grow lines={[{ key: 'bbRss', label: 'BB memory', color: C.bb, fill: true }]} />
         </Card>}
 
         {rows.length > 0 && <Card title="Top processes" className="vw-procs vw-a-procs" aside={<>
@@ -439,7 +448,7 @@ function Mini({ dismiss }: { dismiss(): void }) {
       </div>
       <div className="vw-mini-kv">
         <KV label="Load" value={<>{(load1(s) / coresOf(s)).toFixed(2)}<small>/core</small></>} />
-        <KV label="Network" value={<>↓{rate(s.rxRate)} ↑{rate(s.txRate)}</>} />
+        <KV label="Network" value={ratePair(s.rxRate, s.txRate, ['↓', '↑'])} />
         {data!.bb && <KV label="BB" value={bytes(data!.bb.rss)} />}
       </div>
       <div className="vw-mini-foot">
