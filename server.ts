@@ -133,10 +133,10 @@ export default async function plugin(bb: BbPluginApi) {
       const values = list.map(pick).filter((v): v is number => v != null && Number.isFinite(v));
       return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
     };
-    const points: Point[] = [...buckets.entries()].map(([at, list]) => {
+    const points: Point[] = [...buckets.values()].map(list => {
       const cpus = list.map(s => s.cpu).filter((v): v is number => v != null);
       return {
-        at: at + bucketMs / 2,
+        at: Math.round(list.reduce((sum, s) => sum + s.at, 0) / list.length),
         cpu: avg(list, s => s.cpu), cpuMax: cpus.length ? Math.max(...cpus) : null,
         memory: avg(list, s => s.memory), disk: avg(list, s => s.disk),
         swap: avg(list, s => s.swapTotal ? 100 * (s.swapUsed ?? 0) / s.swapTotal : null),

@@ -184,6 +184,11 @@ function Page() {
   const [hours, setHours] = useState(6), [sortBy, setSortBy] = useState<'cpu' | 'rss'>('cpu'), [pending, setPending] = useState(false);
   const { data, error, setError, reload } = usePolling<Status>(() => rpc.call('status', { hours }) as Promise<Status>, 15000, [rpc, hours]);
   const now = useNow(1000);
+  // A fresh install has minutes of data: start on the 1-hour view until there is more.
+  const picked = useRef(false);
+  useEffect(() => {
+    if (!picked.current && data?.oldest != null && hours === 6 && Date.now() - data.oldest < 3600000) { picked.current = true; setHours(1); }
+  }, [data?.oldest, hours]);
   const s = data?.latest;
   const state = !data ? 'loading' : !data.config.enabled ? 'paused' : data.error ? 'error' : data.stale ? 'stale' : s ? 'live' : 'waiting';
   const stateLabel = { loading: 'Загрузка', paused: 'На паузе', error: 'Ошибка сбора', stale: 'Данные устарели', live: 'В эфире', waiting: 'Ждём первый замер' }[state];
@@ -262,7 +267,7 @@ function Page() {
 
       <div className="vw-section-head">
         <h2>История</h2>
-        <div className="vw-segment" role="group" aria-label="Период">{RANGES.map(r => <button key={r.h} aria-pressed={hours === r.h} onClick={() => setHours(r.h)}>{r.l}</button>)}</div>
+        <div className="vw-segment" role="group" aria-label="Период">{RANGES.map(r => <button key={r.h} aria-pressed={hours === r.h} onClick={() => { picked.current = true; setHours(r.h); }}>{r.l}</button>)}</div>
       </div>
       {data && <div className="vw-charts">
         <Chart title="CPU" points={data.series} hours={hours} bucketMs={data.bucketMs} now={chartNow} max={100} format={v => pct(v)} value={pct(s.cpu)}
