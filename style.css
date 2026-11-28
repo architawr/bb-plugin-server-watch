@@ -125,8 +125,8 @@
 .vw-usage-label { font-size: 15px; font-weight: 500; }
 .vw-usage-value { font-size: 15px; font-weight: 700; text-align: right; }
 .vw-chev { width: 14px; height: 14px; color: var(--muted-foreground); transition: transform .15s; }
-.vw-chev.open { transform: rotate(90deg); }
-.vw-chev.hidden { visibility: hidden; }
+.vw-chev.vw-chev-open { transform: rotate(90deg); }
+.vw-chev.vw-chev-off { visibility: hidden; }
 .vw-usage-detail { padding: 2px 0 6px; display: flex; flex-direction: column; gap: 1px; }
 
 .vw-kv { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px; padding: 4px 0; }

@@ -102,7 +102,7 @@ function KV({ label, value, indent = true }: { label: ReactNode; value: ReactNod
   return <div className={'vw-kv' + (indent ? ' vw-kv-indent' : '')}><span>{label}</span><b>{value}</b></div>;
 }
 function LinkRow({ icon, children, value, onClick, open }: { icon: string; children: ReactNode; value?: ReactNode; onClick?: () => void; open?: boolean }) {
-  const inner = <><Icon name={icon} aria-hidden="true" className="vw-icon" /><span className="vw-linkrow-text">{children}</span>{value != null && <span className="vw-linkrow-value">{value}</span>}{onClick && <Icon name="vw-chevron" aria-hidden="true" className={'vw-icon vw-chev' + (open ? ' open' : '')} />}</>;
+  const inner = <><Icon name={icon} aria-hidden="true" className="vw-icon" /><span className="vw-linkrow-text">{children}</span>{value != null && <span className="vw-linkrow-value">{value}</span>}{onClick && <Icon name="vw-chevron" aria-hidden="true" className={'vw-icon vw-chev' + (open ? ' vw-chev-open' : '')} />}</>;
   return onClick ? <button type="button" className="vw-linkrow" onClick={onClick} aria-expanded={open}>{inner}</button> : <div className="vw-linkrow">{inner}</div>;
 }
 
@@ -178,7 +178,7 @@ function UsageRow({ label, value, color, children, trend, detail }: { label: str
   const [open, setOpen] = useState(false);
   return <div className="vw-usage">
     <button type="button" className="vw-usage-head" onClick={() => detail && setOpen(o => !o)} aria-expanded={detail ? open : undefined} disabled={!detail}>
-      <Icon name="vw-chevron" aria-hidden="true" className={'vw-icon vw-chev' + (open ? ' open' : '') + (detail ? '' : ' hidden')} />
+      <Icon name="vw-chevron" aria-hidden="true" className={'vw-icon vw-chev' + (open ? ' vw-chev-open' : '') + (detail ? '' : ' vw-chev-off')} />
       <span className="vw-usage-label">{label}</span>
       <Bar value={value} color={color} />
       <span className="vw-usage-value">{children ?? pct(value)}</span>
@@ -249,7 +249,7 @@ function Page() {
   return <div className="vw vw-page">
     <header className="vw-head">
       <div className="vw-title">
-        <div className="vw-eyebrow"><Icon name="vw-server" aria-hidden="true" className="vw-icon" />{data?.config.source === 'local' ? 'Сервер BB' : data?.config.source === 'history' ? 'VPS · история сборщика' : 'VPS · SSH'}</div>
+        <div className="vw-eyebrow"><Icon name="vw-server" aria-hidden="true" className="vw-icon" />{!data ? 'VPS Watch' : data.config.source === 'local' ? 'Сервер BB' : data.config.source === 'history' ? 'VPS · история сборщика' : 'VPS · SSH'}</div>
         <h1>{data?.label ?? '…'}</h1>
         <div className="vw-sub">{[data?.info.os, s && `${s.cores ?? '?'} vCPU`, s && `${bytes(s.memoryTotal, 0)} RAM`, s && `${bytes(s.diskTotal, 0)} диск`].filter(Boolean).join(' · ')}</div>
       </div>
