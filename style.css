@@ -32,7 +32,7 @@
   display: flex; flex-direction: column; gap: var(--vw-gap);
   container-type: inline-size; container-name: vw;
 }
-.vw-page > * { width: 100%; max-width: 1180px; margin-inline: auto; }
+.vw-page > * { width: 100%; max-width: 1180px; margin-inline: auto; flex-shrink: 0; }
 
 .vw-head { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; min-height: 36px; }
 .vw-head-title { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex-wrap: wrap; }
@@ -89,15 +89,21 @@
 @container vw (max-width: 620px) { .vw-vitals { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* ── cards in an aligned 2×2 grid ───────────────────────────────────────── */
-.vw-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--vw-gap); align-items: stretch; }
-.vw-grid-bottom { grid-template-columns: minmax(0, 1fr); }
-@container vw (min-width: 1000px) {
-  .vw-grid-top { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .vw-grid-bottom { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
-  .vw-grid-bottom.vw-grid-solo { grid-template-columns: minmax(0, 1fr); }
+.vw-grid {
+  display: grid; gap: var(--vw-gap); align-items: stretch;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas: "hw mem" "net bb" "procs procs";
 }
-@container vw (min-width: 760px) and (max-width: 999px) { .vw-grid-top > :last-child { grid-column: 1 / -1; } }
-@container vw (max-width: 759px) { .vw-grid { grid-template-columns: 1fr; } .vw-page { padding: 14px 12px; } }
+.vw-grid-nobb { grid-template-areas: "hw mem" "net net" "procs procs"; }
+.vw-a-hw { grid-area: hw; } .vw-a-mem { grid-area: mem; } .vw-a-net { grid-area: net; } .vw-a-bb { grid-area: bb; } .vw-a-procs { grid-area: procs; }
+@container vw (min-width: 1000px) {
+  .vw-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "hw mem net" "bb procs procs"; }
+  .vw-grid-nobb { grid-template-areas: "hw mem net" "procs procs procs"; }
+}
+@container vw (max-width: 759px) {
+  .vw-grid, .vw-grid-nobb { grid-template-columns: minmax(0, 1fr); grid-template-areas: "hw" "mem" "net" "bb" "procs"; }
+  .vw-page { padding: 14px 12px; }
+}
 .vw-card {
   background: var(--vw-card); border: 1px solid var(--vw-hair); border-radius: 14px;
   padding: 11px 14px 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0;
